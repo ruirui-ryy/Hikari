@@ -15,8 +15,12 @@ def spec(name, description, properties, required):
 STR = dict(type='string')
 ENTRY = dict(type='object', properties={k: STR for k in
              ['key', 'title', 'body', 'quote', 'type', 'nature', 'valid_from', 'valid_until']} | {
+                 'type': dict(type='string', enum=['episodic', 'semantic', 'procedural', 'core']),
+                 'nature': dict(type='string', enum=['user_statement', 'user_feedback', 'inference']),
                  'relations': dict(type='array', items=dict(type='object', properties={
-                     k: STR for k in ['type', 'target', 'reason']}, required=['type', 'target', 'reason'], additionalProperties=False))},
+                     k: STR for k in ['type', 'target', 'reason']} | {
+                         'type': dict(type='string', enum=['derived_from', 'supports', 'corrects', 'supersedes', 'related_to'])},
+                         required=['type', 'target', 'reason'], additionalProperties=False))},
              required=['key', 'title', 'body', 'quote', 'type', 'nature', 'relations'], additionalProperties=False)
 MEMORY_TOOLS = [
     spec('memory_read', '按需查记忆。搜索必须 query+mode，只返回候选；读正文只传 id，可沿关联补读。',
@@ -28,8 +32,10 @@ MEMORY_TOOLS = [
 MEMORY_PROMPT = '''长期记忆只通过 memory_read / memory_add 按需使用，没有自动注入。由你决定是否需要读取，以及每次搜索的关键词、语义或混合模式；无关问题可直接回答。
 搜索候选不是证据，选 UUID 读正文，按需沿后继、依据、待复核关联补读。语义可能返回无关候选，不能据此认定相关。status 是状态线索，不保证当前正确；不要按记录时间挑胜者。
 用户明确要求记住或纠正时立即 memory_add，普通对话由闲置整理处理，不主动重复写。条目 quote 必须是本轮用户连续原话；不能记录凭证。区分事实、用户反馈和推测，不因讲解过就认定掌握。明确用于验收的虚构决定可保存，但正文须标明虚构。
+type 只能为 episodic（经历）、semantic（陈述/决定）、procedural（流程）、core（长期目标/偏好）；nature 只能为 user_statement、user_feedback、inference。虚构验收决定使用 semantic/user_statement 并在正文注明虚构，不自造枚举值。
 纠正用 corrects（原本错误），后来改变用 supersedes；新建独立记录，不覆盖旧正文。先读取旧记录，若其 supports 指向推测，也逐条读这些推测再写。derived_from 表示推测依据，推测必须单独保存并注明待核实。复核记录只标记依据变化，尚未重新判断结论；新格式无主动撤销。
 引用记忆只用正文读取返回的 [[memory:证据ID]]。记忆来源摘录是历史保存，不等于本轮读过原件；引用原件必须另走资料 read 并核验版本。
+memory_add 的 ids 只是写入身份，不是证据ID。确认已写入可以不加引用；如需引用新记录，必须再 memory_read 其 UUID 并原样使用返回的 citation，禁止把 UUID、operation 或聊天 message_id 填进引用标记。
 '''
 
 
@@ -75,9 +81,14 @@ class ChatMemory:
         entries = copy.deepcopy(args['entries'])
         if not isinstance(entries, list) or not 1 <= len(entries) <= 12:
             raise ValueError('entries 须含 1–12 条')
+        secret = self.memory.cfg.get('api_key')
+        if secret and secret in json.dumps(entries, ensure_ascii=False):
+            raise ValueError('记忆内容包含服务密钥，已拒绝写入')
         for entry in entries:
             if not isinstance(entry, dict) or 'sources' in entry:
                 raise ValueError('来源由本轮原话生成')
+            if entry.get('nature') not in {'user_statement', 'user_feedback', 'inference'}:
+                raise ValueError('nature 只能为 user_statement、user_feedback、inference')
             quote = entry.pop('quote', None)
             if not isinstance(quote, str) or not quote.strip() or quote not in message['content']:
                 raise ValueError('quote 必须为本轮用户连续原话')
@@ -99,7 +110,7 @@ class ChatMemory:
             self.db.execute('INSERT INTO chat_memory_requests VALUES(?,?,?)', (request, payload, json.dumps(expected)))
         result = self.memory.writing.memory_add(request, entries, expected=expected, actor='agent')
         self.db.execute("UPDATE tasks SET memory_status='updated' WHERE id=?", (tid,))
-        return result
+        return result | dict(notice='写入完成。ids 仅为记忆 UUID，不是引用证据ID；可直接确认已写入。若需引用，先 memory_read UUID 并原样使用其 citation。')
 
     def finalize(self, text, tid):
         def replace(match):

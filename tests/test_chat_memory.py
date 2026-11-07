@@ -134,3 +134,13 @@ def test_correction_reads_dependent_and_structural_review(service):
     rows = app.state.memory.notes.scan()
     assert len(rows) == 4 and all(r['available'] for r in rows)
     assert app.state.memory.notes.read(ids['conclusion'])['review_hints']
+
+
+def test_configured_key_is_rejected_before_write_ledger(service):
+    app, client = service
+    app.state.cfg.save(dict(api_key='synthetic-service-key'))
+    _, tid = chat(client, '请记住 synthetic-service-key')
+    with pytest.raises(ValueError, match='密钥'):
+        app.state.agent.dispatch(tid, '', 'memory_add', dict(request_key='save', entries=[entry('synthetic-service-key')]))
+    assert not app.state.memory.notes.scan()
+    assert not app.state.db.rows('SELECT * FROM memory_write_requests')

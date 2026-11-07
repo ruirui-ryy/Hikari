@@ -62,7 +62,7 @@ def test_snapshot_race_and_invalid_batch_are_rejected_before_write(app):
     assert not (mem.root / 'learning/自动记忆.md').exists()
 
 
-def test_answer_marks_pending_and_next_chat_receives_relevant_memory(app):
+def test_answer_marks_pending_without_legacy_memory_injection(app):
     mem = app.state.memory
     for i in range(35):
         mem.write(f'understanding/a{i}.md', '资料理解', 'user')
@@ -74,7 +74,7 @@ def test_answer_marks_pending_and_next_chat_receives_relevant_memory(app):
         return {'role': 'assistant', 'content': '例子：……'}
     app.state.agent.model = model
     app.state.agent.run(app.state.db.one('SELECT * FROM tasks WHERE id=?', (tid,)))
-    assert len(contexts) == 1 and '偏好先看例子' in contexts[0]
+    assert len(contexts) == 1 and '偏好先看例子' not in contexts[0]
     assert app.state.db.one('SELECT memory_status FROM tasks WHERE id=?', (tid,))['memory_status'] == 'pending'
 
 
