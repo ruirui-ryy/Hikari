@@ -7,6 +7,7 @@ import time
 
 from .core import atomic_write, digest, uid, within
 from .notes import NoteStore
+from .note_writing import NoteWriting
 
 
 class Memory:
@@ -15,6 +16,7 @@ class Memory:
         self.root = cfg.home / 'memory'
         self.lock = threading.RLock()
         self.notes = NoteStore(cfg, db, library, self.lock)
+        self.writing = NoteWriting(self.notes)
 
     def context(self, query, budget=16000):
         """Prefer relevant personal memories over an arbitrary alphabetical prefix."""

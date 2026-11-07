@@ -49,6 +49,12 @@ class MemoryInput(BaseModel):
     expected_hash: str | None = None
 
 
+class NoteWriteInput(BaseModel):
+    request_id: str = Field(min_length=8, max_length=200)
+    entries: list[dict] = Field(min_length=1, max_length=12)
+    expected: dict[str, str] = Field(default_factory=dict)
+
+
 class SettingsInput(BaseModel):
     model: str = Field(default='deepseek-flash', min_length=1, max_length=150)
     base_url: str = Field(default='https://api.deepseek.com', max_length=300)
@@ -377,6 +383,10 @@ def create_app(home=None, model=None, background=True):
     @app.get('/api/notes/search', dependencies=[Depends(auth)])
     def search_notes(q: str, mode: str, limit: int = 5):
         return retrieval.search(q, mode, limit)
+
+    @app.post('/api/notes', dependencies=[Depends(auth)])
+    def write_notes(data: NoteWriteInput):
+        return memory.writing.memory_add(data.request_id, data.entries, expected=data.expected)
 
     @app.get('/api/notes/{mid}', dependencies=[Depends(auth)])
     def read_note(mid: str):
