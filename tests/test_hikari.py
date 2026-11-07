@@ -188,9 +188,6 @@ def test_agent_tool_loop_sources_and_memory(service):
         elif n == 2:
             hit = json.loads(messages[-1]['content'])[0]
             name, args = 'read', {'doc': hit['doc'], 'position': hit['position']}
-        elif n == 3:
-            ev = json.loads(messages[-1]['content'])[0]
-            name, args = 'remember', {'path': 'understanding/向量.md', 'content': '事实：方向保持。依据：' + ev['citation'], 'evidence_ids': [ev['id']]}
         else:
             ev = app.state.db.one('SELECT id FROM evidence WHERE task=?', (tid,))
             return {'role': 'assistant', 'content': '变换后方向保持。[[source:' + ev['id'] + ']]'}
@@ -202,7 +199,7 @@ def test_agent_tool_loop_sources_and_memory(service):
     assert result['tasks'][0]['status'] == 'completed'
     answer = result['messages'][-1]['content']
     assert '/api/sources/' in answer and 'internal-only' not in json.dumps(result)
-    assert app.state.memory.list()[0]['path'] == 'understanding/向量.md'
+    assert app.state.memory.list() == []  # ordinary questions no longer write legacy memory
     assert 'internal-only' not in app.state.db.path.read_bytes().decode('utf-8', errors='ignore')
 
 

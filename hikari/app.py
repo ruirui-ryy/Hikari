@@ -375,7 +375,17 @@ def create_app(home=None, model=None, background=True):
     def source(eid: str):
         row = db.one('SELECT * FROM evidence WHERE id=?', (eid,))
         if not row:
-            raise HTTPException(404, '来源不存在')
+            saved = db.one('SELECT * FROM memory_read_evidence WHERE id=?', (eid,))
+            if not saved:
+                raise HTTPException(404, '来源不存在')
+            snapshot = json.loads(saved['snapshot'])
+            try:
+                current = retrieval.read(saved['note'])
+                unchanged = current['hash'] == saved['hash'] and current['status']['available']
+            except ValueError:
+                unchanged = False
+            return dict(kind='memory', id=eid, snapshot=snapshot, current=unchanged,
+                        version=saved['hash'], path=snapshot['title'], text=snapshot['markdown'])
         valid = library.current(row['doc'], row['version'])
         row['current'] = valid
         return row
