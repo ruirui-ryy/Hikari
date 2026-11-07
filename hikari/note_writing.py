@@ -15,6 +15,8 @@ class NoteWriting:
         self.store = store
         store.db.execute('CREATE TABLE IF NOT EXISTS memory_write_requests '
                          '(request TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, ids TEXT NOT NULL)')
+        if not any(r['name'] == 'state' for r in store.db.rows('PRAGMA table_info(memory_write_requests)')):
+            store.db.execute("ALTER TABLE memory_write_requests ADD COLUMN state TEXT NOT NULL DEFAULT 'pending'")
 
     @staticmethod
     def _signature(meta, body):
@@ -49,7 +51,7 @@ class NoteWriting:
                 # Never recreate deleted, renamed-to-conflict or externally invalid records.
                 if any(r['meta'] and r['meta']['id'] in ids.values() for r in store.scan()):
                     raise ValueError('原写入记录异常或部分缺失，请人工检查')
-                if store.db.one("SELECT id FROM memory_operations WHERE actor=? LIMIT 1", ('write:' + request_id,)):
+                if request['state'] == 'applied' or store.db.one("SELECT id FROM memory_operations WHERE actor=? LIMIT 1", ('write:' + request_id,)):
                     raise ValueError('原写入记录已缺失，请人工检查')
             keys, prepared = {}, []
             allowed = {'key', 'title', 'body', 'type', 'nature', 'sources', 'relations', 'valid_from', 'valid_until'}
@@ -62,6 +64,8 @@ class NoteWriting:
                 body = entry.get('body')
                 if not isinstance(body, str) or not body.strip():
                     raise ValueError('body 必须为非空正文')
+                if entry.get('nature') == 'inference':
+                    body = '推测（待核实）：\n\n' + body
                 text = create(entry.get('title'), body, type=entry.get('type', 'semantic'),
                               nature=entry.get('nature', 'user_statement'), sources=entry.get('sources'),
                               **{k: entry[k] for k in ['valid_from', 'valid_until'] if k in entry})
@@ -72,7 +76,11 @@ class NoteWriting:
             # Resolve local references before constructing the complete bidirectional plan.
             for entry, meta, body in prepared:
                 meta['relations'] = copy.deepcopy(entry.get('relations', []))
+                if not isinstance(meta['relations'], list):
+                    raise ValueError('relations 必须为列表')
                 for edge in meta['relations']:
+                    if not isinstance(edge, dict) or not isinstance(edge.get('target'), str):
+                        raise ValueError('关系必须含文本 target')
                     target = edge.get('target', '')
                     if target.startswith('@'):
                         if target[1:] not in keys:
@@ -82,13 +90,19 @@ class NoteWriting:
                 if meta['nature'] == 'inference' and not any(e['type'] == 'derived_from' for e in meta['relations']):
                     raise ValueError('推测必须用 derived_from 指明独立保存的依据')
             # Deduplicate only unrelated standalone entries; related proposals remain explicit.
+            standalone = {}
             for entry, meta, body in prepared:
                 if not meta['relations'] and not any(e.get('target') == '@' + entry['key']
                                                      for item in entries for e in item.get('relations', [])):
-                    same = next((r for r in rows.values() if not r['meta']['relations'] and
-                                 self._signature(r['meta'], r['body']) == self._signature(meta, body)), None)
+                    signature = self._signature(meta, body)
+                    same = next((r for r in rows.values() if
+                                 self._signature(r['meta'] | {'relations': []}, r['body']) == signature), None)
                     if same:
                         keys[entry['key']] = same['meta']['id']
+                    elif signature in standalone:
+                        keys[entry['key']] = standalone[signature]
+                    else:
+                        standalone[signature] = meta['id']
             changes, hashes, new = {}, {}, {}
             for entry, meta, body in prepared:
                 if keys[entry['key']] != meta['id']:
@@ -110,7 +124,10 @@ class NoteWriting:
             # Reflect only on direct dependents of newly corrected/superseded events.
             for row in list(new.values()):
                 for edge in list(row['meta']['relations']):
-                    if edge['type'] not in {'corrects', 'supersedes'}:
+                    if edge['type'] not in {'corrects', 'supersedes', 'related_to'}:
+                        continue
+                    if edge['type'] == 'related_to' and (row['meta']['type'] != 'episodic' or
+                            rows.get(edge['target'], {}).get('meta', {}).get('type') != 'episodic'):
                         continue
                     base = edge['target']
                     for conclusion in rows.values():
@@ -120,7 +137,8 @@ class NoteWriting:
                         cid = cm['id']
                         if expected.get(cid) != conclusion['hash']:
                             raise ValueError('需提供关联推测的当前 hash 才能增量复核')
-                        changed = '被纠正' if edge['type'] == 'corrects' else '后来被取代（旧经历仍可能有效）'
+                        changed = {'corrects': '被纠正', 'supersedes': '后来被取代（旧经历仍可能有效）',
+                                   'related_to': '新增了相关经历'}[edge['type']]
                         text = create('复核：' + cm['title'],
                                       f'保守复核结果：推测「{cm["title"]}」的一条依据{changed}。'
                                       '本次仅核查依赖变化，不能据此判定推测为真或为假；使用前需重新确认相关依据。',
@@ -138,7 +156,8 @@ class NoteWriting:
                 changes[row['path']], hashes[row['path']] = render(row['meta'], row['body']), row['hash']
             # Persist identity intent before NoteStore's recoverable operation.
             if not request:
-                store.db.execute('INSERT INTO memory_write_requests VALUES(?,?,?)',
+                store.db.execute('INSERT INTO memory_write_requests(request,fingerprint,ids) VALUES(?,?,?)',
                                  (request_id, fingerprint, json.dumps(keys)))
             operation = store.apply(changes, hashes, actor='write:' + request_id) if changes else None
+            store.db.execute("UPDATE memory_write_requests SET state='applied' WHERE request=?", (request_id,))
             return dict(ids=keys, duplicate=not bool(changes), operation=operation)

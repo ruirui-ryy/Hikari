@@ -5,7 +5,7 @@ import {readFile} from 'node:fs/promises';
 const code=await readFile(new URL('../web/notes.js',import.meta.url),'utf8');
 function reader(api){
   const nodes={},views=[];
-  const context={api,URLSearchParams,markdownRequest:0,esc:s=>String(s??'').replaceAll('<','&lt;'),markdown:t=>'rendered:'+t,
+  const context={api,URLSearchParams,crypto:{randomUUID:()=> 'request-uuid-001'},markdownRequest:0,esc:s=>String(s??'').replaceAll('<','&lt;'),markdown:t=>'rendered:'+t,
     $:s=>nodes[s]??=(s==='#modal'?{open:true,classList:{add(){}}}:{}),$$:()=>[],
     modal(title,body){context.markdownRequest++;context.$('#modal').open=true;views.push({title,body})}};
   vm.createContext(context);vm.runInContext(code,context);
@@ -37,4 +37,22 @@ test('failed note read displays an error without keeping the previous body',asyn
   await h.context.openNote('missing');
   assert.equal(h.views.at(-1).title,'无法读取记忆');
   assert.match(h.views.at(-1).body,/ID 不存在或歧义/);
+});
+
+test('write uses an object body and retries the frozen request after form edits',async()=>{
+  const calls=[];
+  const h=reader(async(path,options)=>{
+    calls.push({path,options});return {ids:{note:'new-id'},duplicate:calls.length>1};
+  });
+  for(const [id,value] of Object.entries({'title':'title','body':'body','type':'episodic','nature':'user_statement','source':'fictional','reason':''}))
+    h.context.$('#note-write-'+id).value=value;
+  await h.context.$('#note-write').onsubmit({preventDefault(){}});
+  h.context.$('#note-write-body').value='unsent edits';
+  await h.context.$('#note-write-retry').onclick();
+  assert.equal(calls.length,2);
+  assert.equal(calls[0].path,'/notes');
+  assert.equal(typeof calls[0].options.body,'object');
+  assert.deepEqual(calls[0].options.body,calls[1].options.body);
+  assert.equal(calls[1].options.body.entries[0].body,'body');
+  assert.match(h.context.$('#note-write-status').textContent,/未重复写入/);
 });

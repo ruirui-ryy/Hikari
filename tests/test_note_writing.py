@@ -99,3 +99,59 @@ def test_supersession_preserves_historical_evidence(writer):
     writer.memory_add('changed-001', entries, expected=expected)
     review = next(r for r in writer.store.scan() if r['meta']['title'].startswith('复核：'))
     assert '旧经历仍可能有效' in review['body']
+
+
+def test_new_related_event_incrementally_reviews_existing_inference(writer):
+    ids = chain(writer)
+    entries, expected = correction(writer, ids)
+    entries[0]['relations'][0]['type'] = 'related_to'
+    writer.memory_add('related-001', entries, expected=expected)
+    review = next(r for r in writer.store.scan() if r['meta']['title'].startswith('复核：'))
+    assert '新增了相关经历' in review['body']
+    assert len(writer.store.scan()) == 4
+
+
+def test_same_batch_duplicate_and_deleted_retry(writer):
+    result = writer.memory_add('duplicate-batch', [entry(), entry('other')])
+    assert len(set(result['ids'].values())) == 1
+    assert len(writer.store.scan()) == 1
+    row = writer.store.scan()[0]
+    (writer.store.root / row['path']).unlink()
+    with pytest.raises(ValueError, match='缺失'):
+        writer.memory_add('duplicate-batch', [entry(), entry('other')])
+
+
+def test_noop_request_does_not_recreate_deleted_memory(writer):
+    first = writer.memory_add('request-001', [entry()])
+    assert writer.memory_add('request-002', [entry()])['duplicate']
+    row = writer.store.read(first['ids']['event'])
+    (writer.store.root / row['path']).unlink()
+    with pytest.raises(ValueError, match='缺失'):
+        writer.memory_add('request-002', [entry()])
+
+
+def test_event_deduplicates_after_adding_inverse_support_edge(writer):
+    ids = chain(writer)
+    result = writer.memory_add('repeat-event', [entry()])
+    assert result['duplicate'] and result['ids']['event'] == ids['event']
+    assert len(writer.store.scan()) == 2
+
+
+def test_http_write_requires_login_and_origin_header(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from hikari.core import password_hash
+    monkeypatch.delenv('DEEPSEEK_API_KEY', raising=False)
+    app = create_app(tmp_path, background=False)
+    app.state.cfg.save(dict(username='owner', password=password_hash('test-password-123')))
+    with TestClient(app) as client:
+        payload = dict(request_id='request-001', entries=[entry()])
+        assert client.post('/api/notes', json=payload).status_code == 403
+        client.headers['X-Hikari'] = '1'
+        assert client.post('/api/notes', json=payload).status_code == 401
+        client.post('/api/login', json=dict(username='owner', password='test-password-123'))
+        first = client.post('/api/notes', json=payload)
+        assert first.status_code == 200
+        assert first.headers['cache-control'] == 'no-store'
+        assert client.post('/api/notes', json=payload).json()['duplicate']
+        mid = first.json()['ids']['event']
+        assert client.get('/api/notes/' + mid).json()['body'] == entry()['body']

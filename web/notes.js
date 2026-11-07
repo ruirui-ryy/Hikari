@@ -28,7 +28,55 @@ async function openNote(id){
   try{
     const row=await api('/notes/'+encodeURIComponent(id));if(request!==markdownRequest||!$('#modal').open)return;
     modal(row.title,`<p class="notice">${esc(noteStatus(row.status))}</p><p class="document-path">${esc(row.id)}</p><div class="markdown-document">${markdown(row.body)}</div><h3>关联记忆</h3><div class="note-relations">${row.relations.map(e=>`<div><button class="secondary" data-related-note="${esc(e.target)}">${esc(relationNames[e.type]||e.type)} → ${esc(e.target)}</button><p>${esc(e.reason)}</p></div>`).join('')||'<p>未记录关联</p>'}</div><details><summary>来源线索（历史保存，本次未重新核验原文）</summary><pre>${esc(JSON.stringify(row.sources,null,2))}</pre></details><details><summary>完整 Markdown（含元信息）</summary><pre>${esc(row.markdown)}</pre></details>`);
+    if(row.status.available){
+      const actions=document.createElement('div');actions.className='note-relations';
+      for(const [kind,label] of [['derived_from','基于此条新增推测'],['corrects','纠正此条（原记录有误）'],['supersedes','取代此条（后来改变）']]){
+        const button=document.createElement('button');button.className='secondary';button.textContent=label;
+        button.onclick=()=>prepareNoteWrite(row,kind);actions.append(button);
+      }
+      $('#modal-content').append(actions);
+    }
     $('#modal').classList.add('markdown-reader');
     $$('#modal-content [data-related-note]').forEach(b=>b.onclick=()=>openNote(b.dataset.relatedNote));
   }catch(error){if(request===markdownRequest&&$('#modal').open)modal('无法读取记忆',`<p role="alert">${esc(error.message)}</p>`)}
 }
+
+let noteBase=null,lastNoteWrite=null;
+async function prepareNoteWrite(row,kind){
+  try{
+    const expected={[row.id]:row.hash};
+    // Freeze the dependents actually read before the user composes a correction.
+    if(kind==='corrects'||kind==='supersedes')for(const edge of row.relations.filter(e=>e.type==='supports')){
+      const dependent=await api('/notes/'+encodeURIComponent(edge.target));expected[dependent.id]=dependent.hash;
+    }
+    noteBase={row,kind,expected};
+    $('#note-write-nature').value=kind==='derived_from'?'inference':'user_statement';
+    $('#note-write-type').value=kind==='derived_from'?'semantic': 'episodic';
+    $('#note-write-reference').textContent=`${relationNames[kind]}：${row.title}（${row.id}）`;
+    $('#modal').close();markdownRequest++;
+    $('#note-write-title').focus();
+  }catch(error){$('#note-write-status').textContent=error.message;}
+}
+async function sendNoteWrite(payload){
+  $('#note-write-status').textContent='正在写入…';
+  try{
+    const result=await api('/notes',{method:'POST',body:payload});
+    const id=Object.values(result.ids)[0];
+    $('#note-write-status').textContent=`${result.duplicate?'已存在，未重复写入':'已写入'} · ${id}`;
+    $('#note-id').value=id;
+    return result;
+  }catch(error){$('#note-write-status').textContent=error.message;}
+}
+$('#note-write').onsubmit=async e=>{
+  e.preventDefault();
+  const entry={key:'note',title:$('#note-write-title').value,body:$('#note-write-body').value,
+    type:$('#note-write-type').value,nature:$('#note-write-nature').value,
+    sources:[{type:'manual',description:$('#note-write-source').value}],relations:[]};
+  if(noteBase)entry.relations=[{type:noteBase.kind,target:noteBase.row.id,reason:$('#note-write-reason').value}];
+  const content={entries:[entry],expected:noteBase?.expected||{}};
+  if(!lastNoteWrite||JSON.stringify(content)!==JSON.stringify({entries:lastNoteWrite.entries,expected:lastNoteWrite.expected}))
+    lastNoteWrite={request_id:crypto.randomUUID(),...content};
+  await sendNoteWrite(lastNoteWrite);
+};
+$('#note-write-retry').onclick=()=>lastNoteWrite?sendNoteWrite(lastNoteWrite):null;
+$('#note-write-clear').onclick=()=>{noteBase=null;$('#note-write-reference').textContent='独立新增';};

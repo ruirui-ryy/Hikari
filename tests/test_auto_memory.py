@@ -34,82 +34,62 @@ def reviewer(app, updates):
     calls = []
     def model(messages, tools, timeout):
         assert tools == [] and 0 < timeout <= 45
-        calls.append(json.loads(messages[-1]['content']))
-        return {'role': 'assistant', 'content': json.dumps({'updates': updates}, ensure_ascii=False)}
+        payload = json.loads(messages[-1]['content'])
+        calls.append(payload)
+        entries = []
+        for i, item in enumerate(updates):
+            source = next((t for t in payload['turns'] if item['quote'] in t['user']), payload['turns'][0])
+            entries.append(dict(key=str(i), title=item['key'], body=item['text'], type='semantic',
+                                nature='user_statement', sources=[dict(type='chat', conversation_id=payload['chat'],
+                                message_id=source['message_id'], excerpt=item['quote'])]))
+        return {'role':'assistant','content':json.dumps({'entries':entries},ensure_ascii=False),
+                '_usage':{'prompt_tokens':100,'completion_tokens':20,'total_tokens':120,'private':'not stored'}}
     app.state.agent.model = model
     return calls
 
 
-def test_idle_batch_does_not_require_remember_and_noop(app):
-    first = turn(app, '我喜欢先看例子')
-    second = turn(app, '我是数学专业学生', age=170)
-    calls = reviewer(app, [update(), update('数学专业学生。', '我是数学专业学生', '专业')])
+def test_idle_uses_notes_and_records_safe_usage(app):
+    turn(app, '我喜欢先看例子')
+    calls = reviewer(app, [update()])
     assert app.state.agent.review_idle()
-    assert len(calls) == 1 and len(calls[0]['turns']) == 2
-    mem = app.state.memory
-    content = mem.list()[0]['content']
-    assert first in content and second in content
-    assert '用户事实' in content
+    assert len(calls) == 1
+    rows = app.state.memory.notes.scan()
+    assert len(rows) == 1 and rows[0]['meta']['sources'][0]['type'] == 'chat'
+    assert app.state.memory.list() == []
+    usage = app.state.db.one('SELECT * FROM memory_model_usage')
+    assert json.loads(usage['usage']) == {'prompt_tokens':100,'completion_tokens':20,'total_tokens':120}
     assert not app.state.agent.review_idle()
-    previous = mem.list()[0]
-    revisions = app.state.db.rows('SELECT id FROM revisions')
     turn(app, '我喜欢先看例子')
     assert app.state.agent.review_idle()
-    assert mem.list()[0]['content'] == previous['content']
-    assert app.state.db.rows('SELECT id FROM revisions') == revisions
+    assert len(app.state.memory.notes.scan()) == 1
 
 
-def test_correction_merge_feedback_inference_and_undo(app):
-    mem = app.state.memory
-    mem.apply_personal([update(), update('准备考研。', '准备考研', '目标')], [], '我喜欢先看例子，准备考研', 'old')
-    before = mem.list()[0]['content']
-    tid = turn(app, '改了，我喜欢先推导；这题我还是不会，可能是基础不牢')
-    reviewer(app, [update('偏好先推导。', '我喜欢先推导'),
-                   update('用户表示这题还不会。', '这题我还是不会', '本题困难', '用户反馈', 'learning/自动记忆.md'),
-                   update('可能基础不牢，尚待确认。', '可能是基础不牢', '基础情况', '助手推测', 'learning/自动记忆.md')])
+def test_fabricated_quote_rejects_whole_batch(app):
+    tid = turn(app, '我喜欢先看例子')
+    reviewer(app, [update(), update(quote='伪造原话')])
     assert app.state.agent.review_idle()
-    content = (mem.root / 'profile/自动记忆.md').read_text('utf-8')
-    assert content.count('[表达偏好]') == 1 and '先看例子' not in content and '[目标]' in content
-    learning = (mem.root / 'learning/自动记忆.md').read_text('utf-8')
-    assert '用户反馈' in learning and '助手推测' in learning and tid in learning
-    rev = app.state.db.one("SELECT id FROM revisions WHERE after_text=?", (content,))
-    mem.undo(rev['id'])
-    assert (mem.root / 'profile/自动记忆.md').read_text('utf-8') == before
-    assert next(m for m in mem.list() if m['path'].startswith('profile'))['protected']
+    assert not app.state.memory.notes.scan()
+    assert app.state.db.one('SELECT memory_status FROM tasks WHERE id=?',(tid,))['memory_status'] == 'failed'
 
 
-@pytest.mark.parametrize('mode', ['external', 'user', 'undo', 'delete'])
-def test_protected_automatic_file_never_overwritten(app, mode):
-    mem = app.state.memory
-    mem.apply_personal([update()], [], '我喜欢先看例子', 'old')
-    old = mem.list()[0]
-    if mode == 'external':
-        (mem.root / old['path']).write_text('手工整理', encoding='utf-8')
-    elif mode == 'user':
-        mem.write(old['path'], '网页编辑', 'user', old['hash'])
-    elif mode == 'delete':
-        mem.delete(old['id'], old['hash'])
-    else:
-        mem.undo(app.state.db.one('SELECT id FROM revisions')['id'])
-    before = (mem.root / old['path']).read_text('utf-8')
-    tid = turn(app, '我喜欢先推导')
-    reviewer(app, [update('偏好先推导。', '我喜欢先推导')])
+def test_idle_uses_shared_write_path_for_correction_and_review(app):
+    from test_note_writing import chain
+    ids = chain(app.state.memory.writing)
+    tid = turn(app, '其实当时是替同学请求图解。')
+    calls = []
+    def model(messages, tools, timeout):
+        payload = json.loads(messages[-1]['content'])
+        calls.append(payload)
+        source = payload['turns'][0]
+        return {'content': json.dumps({'entries': [dict(key='correct', title='纠正请求人',
+                body=source['user'], type='episodic', nature='user_statement',
+                sources=[dict(type='chat', conversation_id='chat', message_id=source['message_id'], excerpt=source['user'])],
+                relations=[dict(type='corrects', target=ids['event'], reason='原请求人记录错误')])]}, ensure_ascii=False)}
+    app.state.agent.model = model
     assert app.state.agent.review_idle()
-    assert (mem.root / old['path']).read_text('utf-8') == before
-    assert app.state.db.one('SELECT memory_status,status FROM tasks WHERE id=?', (tid,)) == {'memory_status': 'failed', 'status': 'completed'}
-
-
-def test_snapshot_race_and_invalid_batch_are_rejected_before_write(app):
-    mem = app.state.memory
-    mem.apply_personal([update()], [], '我喜欢先看例子', 'old')
-    snapshot = mem.list()
-    mem.write(snapshot[0]['path'], '并发修改', 'user', snapshot[0]['hash'])
-    with pytest.raises(ValueError):
-        mem.apply_personal([update('偏好先推导。', '我喜欢先推导')], snapshot, '我喜欢先推导', 'new')
-    assert mem.list()[0]['content'] == '并发修改'
-    with pytest.raises(ValueError):
-        mem.apply_personal([update(path='learning/自动记忆.md'), update(quote='伪造用户原话')], mem.list(), '我喜欢先看例子', 'new')
-    assert not (mem.root / 'learning/自动记忆.md').exists()
+    assert len(calls) == 1 and len(app.state.memory.notes.scan()) == 4
+    assert app.state.memory.notes.read(ids['conclusion'])['review_hints']
+    assert app.state.db.one('SELECT memory_status FROM tasks WHERE id=?',(tid,))['memory_status'] == 'updated'
 
 
 def test_queue_and_recent_activity_delay_review(app):
@@ -144,35 +124,11 @@ def test_recovery_does_not_replay_uncertain_review(app):
     assert not app.state.agent.review_idle()
 
 
-def test_answer_marks_pending_and_next_chat_receives_relevant_memory(app):
-    mem = app.state.memory
-    for i in range(35):
-        mem.write(f'understanding/a{i}.md', '资料理解', 'user')
-    mem.apply_personal([update()], mem.list(), '我喜欢先看例子', 'old')
-    tid = turn(app, '给我一个例子', chat='new-chat', status='queued', age=0)
-    contexts = []
-    def model(messages, tools, timeout):
-        contexts.append(messages[0]['content'])
-        return {'role': 'assistant', 'content': '例子：……'}
-    app.state.agent.model = model
-    app.state.agent.run(app.state.db.one('SELECT * FROM tasks WHERE id=?', (tid,)))
-    assert len(contexts) == 1 and '偏好先看例子' in contexts[0]
-    assert app.state.db.one('SELECT memory_status FROM tasks WHERE id=?', (tid,))['memory_status'] == 'pending'
-
-
-def test_credentials_rejected_without_partial_write(app):
-    app.state.cfg.save({'api_key': 'private-test-key'})
-    with pytest.raises(ValueError):
-        app.state.memory.apply_personal([update(), update('private-test-key', 'private-test-key', '密钥')], [],
-                                        '我喜欢先看例子 private-test-key', 'new')
-    assert app.state.memory.list() == []
-
-
 def test_new_message_during_model_request_defers_write(app):
     tid = turn(app, '我喜欢先看例子')
     def model(*args):
         turn(app, '其实我现在喜欢先推导', status='queued', age=0)
-        return {'content': json.dumps({'updates': [update()]}, ensure_ascii=False)}
+        return {'content': json.dumps({'entries': []}, ensure_ascii=False)}
     app.state.agent.model = model
     assert app.state.agent.review_idle()
     assert app.state.memory.list() == []
@@ -193,7 +149,7 @@ def test_worker_automatically_processes_idle_pending_turn(app):
                 break
             time.sleep(.02)
         assert row['memory_status'] == 'updated'
-        assert app.state.memory.list()
+        assert app.state.memory.notes.scan()
     finally:
         agent.stop.set()
         agent.wake.set()

@@ -1,5 +1,7 @@
 # 长期记忆第一层：Markdown 存储与关系
 
+第三层现已通过 `Memory.writing.memory_add` 将新格式接入独立网页写入及同一 Agent 的闲置批次；不再走旧 apply_personal 自动提取。详见 [MEMORY_WRITING.md](MEMORY_WRITING.md)。新增 memory_write_requests 是请求幂等账本，须随 app.sqlite3 一起备份，不能当派生索引删除。下文“尚未接入闲置”的说明为第一层当时边界。
+
 2026-11-07。本文记录本轮访谈后的最终决定，优先于旧架构中的状态字段、主动撤销与整文件永久保护要求。实现为 `hikari/note_format.py`、`hikari/notes.py`；入口是 `Memory.notes`（`NoteStore`），存储层自身无模型调用。第二层现已提供独立 HTTP/UI 读取与检索，见 [MEMORY_RETRIEVAL.md](MEMORY_RETRIEVAL.md)；尚未接入主 AI 工具。
 
 ## 文件与字段
