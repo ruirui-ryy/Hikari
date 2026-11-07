@@ -21,8 +21,17 @@ class NoteWriting:
     @staticmethod
     def _signature(meta, body):
         # Exact normalized statements only; semantic equivalence is a model decision.
-        return json.dumps({k: meta.get(k) for k in ['type', 'nature', 'valid_from', 'valid_until', 'relations']},
-                          sort_keys=True, ensure_ascii=False) + re.sub(r'\s+', ' ', body).strip()
+        fields = {k: meta.get(k) for k in ['type', 'nature', 'valid_from', 'valid_until', 'relations']}
+        if meta['type'] == 'episodic':
+            # A manual description does not identify an occurrence. Only a request
+            # retry can safely deduplicate it without an explicit source identity.
+            if any(s['type'] == 'manual' for s in meta['sources']):
+                return None
+            # The excerpt is a saved quote, not the identity of the occurrence.
+            identities = {json.dumps({k: v for k, v in s.items() if k != 'excerpt'}, sort_keys=True)
+                          for s in meta['sources']}
+            fields['sources'] = sorted(identities)
+        return json.dumps(fields, sort_keys=True, ensure_ascii=False) + re.sub(r'\s+', ' ', body).strip()
 
     def memory_add(self, request_id, entries, *, expected=None, actor='user'):
         """Entries have local keys; relation targets may be UUIDs or @local-key.
@@ -89,12 +98,14 @@ class NoteWriting:
                 parse(render(meta, body))
                 if meta['nature'] == 'inference' and not any(e['type'] == 'derived_from' for e in meta['relations']):
                     raise ValueError('推测必须用 derived_from 指明独立保存的依据')
-            # Deduplicate only unrelated standalone entries; related proposals remain explicit.
+            # Deduplicate entries without outgoing changes; remap batch references
+            # to the retained identity so existing evidence can support new conclusions.
             standalone = {}
             for entry, meta, body in prepared:
-                if not meta['relations'] and not any(e.get('target') == '@' + entry['key']
-                                                     for item in entries for e in item.get('relations', [])):
+                if not meta['relations']:
                     signature = self._signature(meta, body)
+                    if signature is None:
+                        continue
                     same = next((r for r in rows.values() if
                                  self._signature(r['meta'] | {'relations': []}, r['body']) == signature), None)
                     if same:
@@ -103,6 +114,12 @@ class NoteWriting:
                         keys[entry['key']] = standalone[signature]
                     else:
                         standalone[signature] = meta['id']
+            canonical = {meta['id']: keys[entry['key']] for entry, meta, _ in prepared}
+            for _, meta, _ in prepared:
+                for edge in meta['relations']:
+                    edge['target'] = canonical.get(edge['target'], edge['target'])
+                # Two local keys can refer to the same source event. Keep one edge.
+                meta['relations'] = list({(e['type'], e['target']): e for e in meta['relations']}.values())
             changes, hashes, new = {}, {}, {}
             for entry, meta, body in prepared:
                 if keys[entry['key']] != meta['id']:
@@ -121,7 +138,8 @@ class NoteWriting:
                     inverse = dict(type=INVERSE[edge['type']], target=mid, reason=edge['reason'])
                     if not any(e['type'] == inverse['type'] and e['target'] == mid for e in other['meta']['relations']):
                         other['meta']['relations'].append(inverse)
-            # Reflect only on direct dependents of newly corrected/superseded events.
+            # Aggregate all changed evidence by conclusion before writing one notice.
+            affected = {}
             for row in list(new.values()):
                 for edge in list(row['meta']['relations']):
                     if edge['type'] not in {'corrects', 'supersedes', 'related_to'}:
@@ -137,21 +155,34 @@ class NoteWriting:
                         cid = cm['id']
                         if expected.get(cid) != conclusion['hash']:
                             raise ValueError('需提供关联推测的当前 hash 才能增量复核')
-                        changed = {'corrects': '被纠正', 'supersedes': '后来被取代（旧经历仍可能有效）',
-                                   'related_to': '新增了相关经历'}[edge['type']]
-                        text = create('复核：' + cm['title'],
-                                      f'保守复核结果：推测「{cm["title"]}」的一条依据{changed}。'
-                                      '本次仅核查依赖变化，不能据此判定推测为真或为假；使用前需重新确认相关依据。',
-                                      nature='inference', sources=[dict(type='manual', description='程序基于本次关系变化进行结构复核，无额外模型调用')])
-                        rm, rb = parse(text)
-                        rid = str(uuid5(NAMESPACE_URL, 'hikari:review:' + row['meta']['id'] + ':' + cid))
-                        rm['id'] = rid
-                        rm['relations'] = [dict(type='derived_from', target=row['meta']['id'], reason='本次依据变化'),
-                                           dict(type='related_to', target=cid, reason='原推测的增量复核结果')]
-                        new[rid] = dict(meta=rm, body=rb, path=filename(rm), hash=None)
-                        row['meta']['relations'].append(dict(type='supports', target=rid, reason='本次依据变化'))
-                        other = touched.setdefault(cid, copy.deepcopy(conclusion))
-                        other['meta']['relations'].append(dict(type='related_to', target=rid, reason='原推测的增量复核结果'))
+                        affected.setdefault(cid, {})[(row['meta']['id'], base, edge['type'])] = edge['reason']
+            labels = {'corrects': '被纠正', 'supersedes': '后来被取代（旧经历仍可能有效）',
+                      'related_to': '新增了相关经历'}
+            for cid, evidence in sorted(affected.items()):
+                cm = rows[cid]['meta']
+                lines = [f'依据 `{base}` {labels[kind]}；变化记录 `{mid}`；关系 `{kind}`；理由：{reason}'
+                         for (mid, base, kind), reason in sorted(evidence.items())]
+                text = create('待复核：' + cm['title'],
+                              f'发现依据变化并标记待复核：推测「{cm["title"]}」。\n\n' +
+                              '\n'.join('- ' + line for line in lines) +
+                              '\n\n尚未重新判断结论。本次仅核查依赖变化，不能据此判定推测为真或为假；使用前需重新确认相关依据。',
+                              nature='inference', sources=[dict(type='manual', description='程序汇总本次依据变化，标记待复核，无额外模型调用')])
+                rm, rb = parse(text)
+                rid = str(uuid5(NAMESPACE_URL, 'hikari:review:' + json.dumps([request_id, cid])))
+                rm['id'] = rid
+                dependencies = {}
+                for mid, base, kind in evidence:
+                    dependencies.setdefault(mid, set()).add('本次变化记录')
+                    dependencies.setdefault(base, set()).add('发生变化的原依据')
+                rm['relations'] = [dict(type='derived_from', target=mid, reason='；'.join(sorted(reasons)))
+                                   for mid, reasons in sorted(dependencies.items())]
+                rm['relations'].append(dict(type='related_to', target=cid, reason='原推测的依据变化待复核记录'))
+                new[rid] = dict(meta=rm, body=rb, path=filename(rm), hash=None)
+                for mid, reasons in dependencies.items():
+                    other = new.get(mid) or touched.setdefault(mid, copy.deepcopy(rows[mid]))
+                    other['meta']['relations'].append(dict(type='supports', target=rid, reason='；'.join(sorted(reasons))))
+                other = touched.setdefault(cid, copy.deepcopy(rows[cid]))
+                other['meta']['relations'].append(dict(type='related_to', target=rid, reason='原推测的依据变化待复核记录'))
             for row in [*new.values(), *touched.values()]:
                 changes[row['path']], hashes[row['path']] = render(row['meta'], row['body']), row['hash']
             # Persist identity intent before NoteStore's recoverable operation.

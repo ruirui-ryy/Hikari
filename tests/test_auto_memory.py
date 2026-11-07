@@ -92,6 +92,33 @@ def test_idle_uses_shared_write_path_for_correction_and_review(app):
     assert app.state.db.one('SELECT memory_status FROM tasks WHERE id=?',(tid,))['memory_status'] == 'updated'
 
 
+def test_idle_preserves_repeated_occasions_as_evidence_for_one_conclusion(app):
+    from test_note_writing import chain
+    ids = chain(app.state.memory.writing)
+    turn(app, '这次也请先画图。')
+    turn(app, '另一场合也请先画图。', age=170)
+    calls = []
+    def model(messages, tools, timeout):
+        payload = json.loads(messages[-1]['content'])
+        calls.append(payload)
+        assert all('sources' in r for r in payload['existing'])
+        entries = [dict(key=str(i), title='再次请求图解', body='这次请求先画图。', type='episodic',
+                        nature='user_statement', sources=[dict(type='chat', conversation_id='chat',
+                        message_id=t['message_id'], excerpt='先画图')],
+                        relations=[dict(type='supports', target=ids['conclusion'], reason='另一次独立经历')])
+                   for i, t in enumerate(payload['turns'])]
+        return {'content': json.dumps({'entries': entries}, ensure_ascii=False)}
+    app.state.agent.model = model
+    assert app.state.agent.review_idle() and len(calls) == 1
+    rows = app.state.memory.notes.scan()
+    events = [r for r in rows if r['meta']['title'] == '再次请求图解']
+    assert len(events) == 2
+    assert len({r['meta']['sources'][0]['message_id'] for r in events}) == 2
+    conclusion = app.state.memory.notes.read(ids['conclusion'])
+    assert sum(e['type'] == 'derived_from' for e in conclusion['meta']['relations']) == 3
+    assert all(r['available'] for r in rows)
+
+
 def test_queue_and_recent_activity_delay_review(app):
     turn(app, '我喜欢先看例子')
     new = turn(app, '刚说的话', age=0)
