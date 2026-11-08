@@ -118,15 +118,18 @@ def run_answer(app, case, arm, model):
     agent.model = answer
     start = time.perf_counter()
     error = None
+    error_reason = None
     try:
         agent.run(task)
     except Exception as exc:
         error = type(exc).__name__
+        if isinstance(exc, ValueError) and str(exc) in {'评测模型调用上限', '评测请求字节上限'}:
+            error_reason = str(exc)
         db.execute("UPDATE tasks SET status='failed',error=? WHERE id=?", (error, task['id']))
     row = db.one("SELECT content FROM messages WHERE task=? AND role='assistant'", (task['id'],))
     evidence = db.rows('SELECT note,hash,snapshot FROM memory_read_evidence WHERE task=?', (task['id'],))
     usage = db.rows('SELECT model,usage,outcome FROM chat_model_usage WHERE task=?', (task['id'],))
-    return dict(case=case['key'], arm=arm, answer=row['content'] if row else '', error=error,
+    return dict(case=case['key'], arm=arm, answer=row['content'] if row else '', error=error, error_reason=error_reason,
                 seconds=time.perf_counter()-start, trace=trace, evidence=evidence, usage=usage,
                 home=str(app.state.cfg.home), task=task['id'])
 
@@ -158,6 +161,8 @@ def retrieval_trial(app):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--real-model', action='store_true')
+    parser.add_argument('--case', action='append', choices=[c['key'] for c in CASES], help='补测固定题，不改题目或评分条件')
+    parser.add_argument('--max-calls', type=int, default=64, choices=range(1, 65), metavar='1..64')
     parser.add_argument('--serve', type=Path, help='查看某次单题隔离目录，后台模型停用')
     args = parser.parse_args()
     if args.serve:
@@ -175,6 +180,11 @@ def main():
     retrieval = retrieval_trial(app)
     manifest = json.loads((MODEL_DIR / 'manifest.json').read_text('utf-8'))
     report = dict(version=VERSION, code_commit=subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip(),
+                  code_dirty=bool(subprocess.check_output(['git', 'status', '--porcelain'], text=True).strip()),
+                  source_hashes={name: hashlib.sha256((ROOT / name).read_bytes()).hexdigest() for name in
+                                 ['scripts/evaluate_memory.py', 'scripts/memory_eval_cases.py', 'scripts/preview_chat_memory.py',
+                                  'hikari/agent.py', 'hikari/chat_memory.py', 'hikari/note_retrieval.py']},
+                  selected_cases=args.case or [c['key'] for c in CASES], max_calls=args.max_calls,
                   machine=dict(platform=platform.platform(), processor=platform.processor(), python=platform.python_version(),
                                logical_cpu=psutil.cpu_count(), ram_bytes=psutil.virtual_memory().total),
                   embedding=manifest, retrieval=retrieval, cases=[])
@@ -185,14 +195,18 @@ def main():
             raise ValueError('未配置模型；未发起请求')
         if settings.get('model') != 'deepseek-flash':
             raise ValueError('本轮成本上限仅核对了 deepseek-flash；未发起请求')
-        model = BoundedModel(settings)
+        model = BoundedModel(settings, maximum=args.max_calls)
         # Rotate arm order per question; never reuse chats, answers, DB, or controller state.
         for index, case in enumerate(CASES):
+            if args.case and case['key'] not in args.case:
+                continue
             for arm in ARMS[index % 3:] + ARMS[:index % 3]:
                 isolated = setup(home / (case['key'] + '-' + arm), app.state.agent.chat_memory.retrieval.embedder)
                 isolated.state.cfg.values.update(settings)  # Memory only, never save credentials.
                 model.task_calls = 0
+                first_call = model.calls
                 result = run_answer(isolated, case, arm, model)
+                result['http_attempts'] = model.calls-first_call
                 report['cases'].append(result)
                 report['http_attempts'] = model.calls
                 report['http_records'] = model.records

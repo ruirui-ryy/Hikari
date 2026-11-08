@@ -67,3 +67,17 @@ def test_preview_settings_environment_key_stays_in_memory(tmp_path, monkeypatch)
     monkeypatch.setenv('DEEPSEEK_API_KEY', 'synthetic-environment-key')
     assert model_settings()['api_key'] == 'synthetic-environment-key'
     assert not list(tmp_path.iterdir())
+
+
+def test_scoring_requires_frozen_complete_scores_and_separates_read_failure():
+    from score_memory_eval import summarize
+    row = dict(case='correction', arm='controller', error=None, evidence=[dict(note=identity(k)) for k in ['reason', 'correction']],
+               trace=[], seconds=1, usage=[], home='synthetic')
+    packet = [dict(label='A01')]
+    key = dict(A01=dict(case='correction', arm='controller'))
+    with pytest.raises(ValueError, match='逐一评分'):
+        summarize(dict(cases=[row]), packet, key, {})
+    result = summarize(dict(cases=[row]), packet, key, dict(A01=dict(passed=False, reason='仍采用错误理由')))
+    assert result['cases'][0]['attribution'] == 'read_all_required_but_answer_failed'
+    assert result['cases'][0]['required_read'] == 2
+    assert result['arms']['controller']['passed'] == 0
