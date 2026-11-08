@@ -1,9 +1,13 @@
 from __future__ import annotations
 
 import json
+import html
+import posixpath
 import re
 import threading
 import time
+from html.parser import HTMLParser
+from urllib.parse import unquote, urlsplit
 
 import httpx
 
@@ -310,7 +314,47 @@ class Agent:
         text = re.sub(r'\[\[source:([^\]]+)\]\]', replace, text)
         if numbers:
             text += '\n\n---\n' + '\n'.join(f'- [{n} · {evidence[eid]["path"]} · {evidence[eid]["label"]}](/api/sources/{eid})' for eid, n in numbers.items())
+        self.validate_source_links(text, tid, evidence)
         secret = self.cfg.get('api_key')
         if secret:
             text = text.replace(secret, '[密钥已隐藏]')
         return text
+
+    def validate_source_links(self, text, tid, evidence):
+        """Check rendered URLs too, including links copied by history.
+
+        Scan conservatively rather than guessing which Markdown constructs will be
+        clickable. This also covers reference links, HTML hrefs and encoded paths;
+        spelling a URL in a code block does not grant citation permission either.
+        The read endpoint stays historical: only new publications require ownership.
+        """
+        class Links(HTMLParser):
+            def __init__(self):
+                super().__init__()
+                self.urls = []
+
+            def handle_starttag(self, tag, attrs):
+                self.urls.extend(value for key, value in attrs if key == 'href' and value)
+
+        links = Links()
+        links.feed(text)
+        normalized = html.unescape(unquote(html.unescape(text)))
+        normalized = re.sub(r'\\([\\`*{}\[\]()#+.!_>~/-])', r'\1', normalized).replace('\\', '/')
+        candidates = re.findall(r'''(?:https?://|//|/|api/)[^\s<>"'()\[\]`]+''', normalized)
+        # Browsers strip tabs/newlines inside hrefs; urlsplit does the same. Feed
+        # complete decoded attributes too so these cannot split the scanned path.
+        candidates.extend(unquote(value).replace('\\', '/') for value in links.urls)
+        for candidate in candidates:
+            try:
+                path = posixpath.normpath('/' + urlsplit(candidate).path.lstrip('/'))
+            except ValueError:
+                raise ValueError('回答依据链接格式无效，请使用本轮读取返回的引用') from None
+            if not path.startswith('/api/sources/'):
+                continue
+            eid = path[len('/api/sources/'):]
+            row = evidence.get(eid)
+            if row:
+                if not self.library.current(row['doc'], row['version']):
+                    raise ValueError('回答引用未通过原件版本核验，资料可能已更新，请重新提问')
+            elif not self.db.one('SELECT id FROM memory_read_evidence WHERE id=? AND task=?', (eid, tid)):
+                raise ValueError('回答依据链接未通过本轮读取核验；历史回答链接不能作为本轮依据，请重新读取')

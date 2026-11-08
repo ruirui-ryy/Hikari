@@ -144,3 +144,85 @@ def test_configured_key_is_rejected_before_write_ledger(service):
         app.state.agent.dispatch(tid, '', 'memory_add', dict(request_key='save', entries=[entry('synthetic-service-key')]))
     assert not app.state.memory.notes.scan()
     assert not app.state.db.rows('SELECT * FROM memory_write_requests')
+
+
+@pytest.mark.parametrize('same_chat', [False, True])
+def test_history_cannot_republish_another_turns_rendered_memory_link(service, same_chat):
+    app, client = service
+    ids = chain(app.state.memory.writing)
+    agent, db = app.state.agent, app.state.db
+    cid, first = chat(client, '请读取虚构图解经历')
+    read = agent.dispatch(first, '', 'memory_read', dict(id=ids['event']))
+    run(app, first, lambda *args: dict(role='assistant', content='当时请求图解。' + read['citation']))
+    original = db.one("SELECT content FROM messages WHERE task=? AND role='assistant'", (first,))['content']
+    eid = original.split('/api/sources/')[1].split(')')[0]
+    # A keeps its historical snapshot and working link.
+    assert client.get('/api/sources/' + eid).status_code == 200
+    assert agent.finalize(original, first) == original
+    if same_chat:
+        second = client.post(f'/api/chats/{cid}/messages', json=dict(
+            content='请回顾历史回答中的图解经历', request_id=uid())).json()['id']
+    else:
+        _, second = chat(client, '请回顾历史回答中的图解经历', uid())
+    def history_only(messages, tools, timeout):
+        if messages[-1]['role'] == 'user':
+            return toolcall('history', dict(query='当时请求图解'))
+        history = json.loads(messages[-1]['content'])
+        return dict(role='assistant', content=next(r['content'] for r in history if r['role'] == 'assistant'))
+    with pytest.raises(ValueError, match='本轮'):
+        run(app, second, history_only)
+    assert not db.rows('SELECT * FROM memory_read_evidence WHERE task=?', (second,))
+    assert not db.rows("SELECT * FROM messages WHERE task=? AND role='assistant'", (second,))
+    with pytest.raises(ValueError, match='本轮'):
+        agent.dispatch(second, '', 'save_note', dict(title='虚构回顾', content=original))
+    assert not list((app.state.cfg.home / 'generated').glob('*.md'))
+    # A re-read by B grants a new citation, never ownership of A's old evidence ID.
+    current = agent.dispatch(second, '', 'memory_read', dict(id=ids['event']))
+    assert '/api/sources/' in agent.finalize(current['citation'], second)
+    with pytest.raises(ValueError, match='本轮'):
+        agent.finalize(original, second)
+    # A clearly attributed historical retelling without an evidence URL remains allowed.
+    historical = '历史回答曾记载当时请求图解；本轮尚未重新读取记忆。'
+    assert agent.finalize(historical, second) == historical
+    assert client.get('/api/sources/' + eid).status_code == 200
+
+
+@pytest.mark.parametrize('template', [
+    '[依据](/api/sources/{id})',
+    '[依据][ref]\n\n[ref]: /api/sources/{id}',
+    '<a href="/api/sources/{id}">依据</a>',
+    '<https://hikari.example/api/sources/{id}>',
+    '[依据](//hikari.example/api/sources/{id})',
+    '[依据](api/sources/{id}?history=1#snapshot)',
+    '[依据](/api/./sources/{id})',
+    '[依据](/api/%73ources/{id})',
+    '<a href="&#47;api&#47;sources&#47;{id}">依据</a>',
+    '<a href="/api/sou&#9;rces/{id}">依据</a>',
+])
+def test_rendered_evidence_url_forms_require_ownership(service, template):
+    app, client = service
+    ids = chain(app.state.memory.writing)
+    _, first = chat(client, '读取')
+    row = app.state.agent.dispatch(first, '', 'memory_read', dict(id=ids['event']))
+    eid = row['citation'][len('[[memory:'):-2]
+    _, second = chat(client, '另一次回答', uid())
+    text = template.format(id=eid)
+    assert app.state.agent.finalize(text, first) == text
+    with pytest.raises(ValueError, match='本轮'):
+        app.state.agent.finalize(text, second)
+
+
+def test_rendered_document_links_still_require_current_original(service):
+    from test_hikari import seed
+    app, client = service
+    path, doc = seed(app)
+    _, first = chat(client, '读课程')
+    row = app.state.library.read(first, doc['id'], 1)[0]
+    link = f"[原文](/api/sources/{row['id']})"
+    assert app.state.agent.finalize(link, first) == link
+    _, second = chat(client, '另一聊天', uid())
+    with pytest.raises(ValueError, match='本轮'):
+        app.state.agent.finalize(link, second)
+    path.write_text('原件已更新', encoding='utf-8')
+    with pytest.raises(ValueError, match='版本核验'):
+        app.state.agent.finalize(link, first)

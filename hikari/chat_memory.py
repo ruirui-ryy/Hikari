@@ -36,6 +36,7 @@ type 只能为 episodic（经历）、semantic（陈述/决定）、procedural�
 纠正用 corrects（原本错误），后来改变用 supersedes；新建独立记录，不覆盖旧正文。先读取旧记录，若其 supports 指向推测，也逐条读这些推测再写。derived_from 表示推测依据，推测必须单独保存并注明待核实。复核记录只标记依据变化，尚未重新判断结论；新格式无主动撤销。
 引用记忆只用正文读取返回的 [[memory:证据ID]]。记忆来源摘录是历史保存，不等于本轮读过原件；引用原件必须另走资料 read 并核验版本。
 memory_add 的 ids 只是写入身份，不是证据ID。确认已写入可以不加引用；如需引用新记录，必须再 memory_read 其 UUID 并原样使用返回的 citation，禁止把 UUID、operation 或聊天 message_id 填进引用标记。
+history 返回的旧回答及其依据链接只是历史记录，不算本轮已读记忆。转述时明确说明来自历史回答，不复制旧依据链接；需要作为本轮记忆依据时，重新 memory_read 正文并使用这次返回的 citation。
 '''
 
 
