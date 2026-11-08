@@ -14,7 +14,12 @@ def model_settings():
     # Read only service credentials/settings, never its DB, notes, or original files.
     path = Path(os.environ.get('HIKARI_DATA', ROOT / 'data')) / 'config.json'
     values = json.loads(path.read_text('utf-8')) if path.exists() else {}
-    return {k: values[k] for k in ['base_url', 'model', 'api_key'] if k in values}
+    settings = {k: values[k] for k in ['base_url', 'model', 'api_key'] if k in values}
+    # Match Config.get: deployed services may keep the key only in their environment.
+    settings['api_key'] = settings.get('api_key') or os.environ.get('DEEPSEEK_API_KEY', '')
+    settings.setdefault('model', 'deepseek-flash')
+    settings.setdefault('base_url', 'https://api.deepseek.com')
+    return settings
 
 
 def preview_app():

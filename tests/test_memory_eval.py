@@ -59,3 +59,11 @@ def test_model_limits_stop_before_network():
     with pytest.raises(ValueError, match='字节上限'):
         model([dict(role='user', content='中'*64000)], [], 5)
     assert model.calls == 0
+
+
+def test_preview_settings_environment_key_stays_in_memory(tmp_path, monkeypatch):
+    from preview_chat_memory import model_settings
+    monkeypatch.setenv('HIKARI_DATA', str(tmp_path))
+    monkeypatch.setenv('DEEPSEEK_API_KEY', 'synthetic-environment-key')
+    assert model_settings()['api_key'] == 'synthetic-environment-key'
+    assert not list(tmp_path.iterdir())
