@@ -1,0 +1,61 @@
+"""Evaluation validity checks, not model-quality tests."""
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
+from evaluate_memory import BoundedModel, run_answer, setup
+from memory_eval_cases import CASES, identity
+
+
+class Encoder:
+    version = 'test-only'
+    def load(self):
+        pass
+    def encode(self, texts, **kwargs):
+        return [[1., 0.] for _ in texts]
+
+
+def test_snapshot_identical_and_time_is_not_record_order(tmp_path):
+    a, b = setup(tmp_path / 'a'), setup(tmp_path / 'b')
+    rows = lambda app: sorted((r['meta']['id'], r['hash']) for r in app.state.memory.notes.scan())
+    assert rows(a) == rows(b)
+    notes = a.state.memory.notes
+    assert notes.read(identity('march'))['meta']['recorded_at'] > notes.read(identity('april'))['meta']['recorded_at']
+    with pytest.raises(ValueError, match='空隔离'):
+        from memory_eval_cases import seed
+        seed(notes)
+
+
+@pytest.mark.parametrize('arm', ['none', 'vector', 'controller'])
+def test_isolation_no_rubric_leak_and_real_evidence_for_vector(tmp_path, arm):
+    app = setup(tmp_path / arm, Encoder())
+    seen = []
+    def model(messages, tools, timeout):
+        seen.append(messages)
+        assert app.state.db.one('SELECT COUNT(*) AS n FROM chats')['n'] == 1
+        assert app.state.db.one("SELECT COUNT(*) AS n FROM messages WHERE role='assistant'")['n'] == 0
+        assert CASES[0]['rubric'] not in messages[0]['content']
+        names = [t['function']['name'] for t in tools]
+        assert ('memory_read' in names) == (arm == 'controller')
+        if arm == 'vector':
+            assert '[[memory:' in messages[0]['content']
+        elif arm == 'none':
+            assert '夜间需要休息' not in messages[0]['content']
+        return dict(role='assistant', content='测试答案', _usage=dict(total_tokens=3))
+    result = run_answer(app, CASES[0], arm, model)
+    assert not result['error'] and len(seen) == 1
+    assert len(result['evidence']) == (3 if arm == 'vector' else 0)
+    assert all(json.loads(r['snapshot'])['hash'] == r['hash'] for r in result['evidence'])
+
+
+def test_model_limits_stop_before_network():
+    model = BoundedModel(dict(model='test'), maximum=0)
+    with pytest.raises(ValueError, match='调用上限'):
+        model([], [], 5)
+    model.maximum = 1
+    with pytest.raises(ValueError, match='字节上限'):
+        model([dict(role='user', content='中'*64000)], [], 5)
+    assert model.calls == 0
