@@ -56,6 +56,7 @@ class NoteWriteInput(BaseModel):
 
 
 class SettingsInput(BaseModel):
+    chat_style: str | None = Field(default=None, max_length=2000)
     model: str = Field(default='deepseek-flash', min_length=1, max_length=150)
     base_url: str = Field(default='https://api.deepseek.com', max_length=300)
     api_key: str | None = Field(default=None, max_length=1000)
@@ -443,6 +444,8 @@ def create_app(home=None, model=None, background=True):
                 raise ValueError('有任务待处理，暂不能切换资料目录')
             root.mkdir(parents=True, exist_ok=True)
             values = data.model_dump(exclude_none=True)
+            if 'chat_style' in values:
+                values['chat_style'] = values['chat_style'].strip()
             if values.get('api_key') == '':
                 values.pop('api_key')
             values['knowledge'] = str(root)

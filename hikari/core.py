@@ -49,7 +49,7 @@ class Config:
         self.path = self.home / 'config.json'
         self.lock = threading.RLock()
         self.values = dict(model='deepseek-flash', base_url='https://api.deepseek.com', api_key='',
-                           knowledge=str(self.home / 'knowledge'), max_tools=24, max_seconds=300,
+                           chat_style='', knowledge=str(self.home / 'knowledge'), max_tools=24, max_seconds=300,
                            scan_seconds=15, memory_idle_seconds=120, max_upload_mb=100, secure_cookie=False, username='', password='', port=18765)
         if self.path.exists():
             self.values.update(json.loads(self.path.read_text('utf-8')))
