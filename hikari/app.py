@@ -23,6 +23,7 @@ from .agent import Agent
 from .note_retrieval import NoteRetrieval
 from .core import Config, DB, InstanceLock, ROOT, digest, password_matches, uid, within
 from .library import Library, SUPPORTED, fingerprint
+from .slides import SlidePreview
 from .memory import Memory
 from .mail import Mail
 from .mail_api import mount_mail, sync_loop
@@ -75,6 +76,7 @@ def create_app(home=None, model=None, background=True):
     cfg = Config(home)
     db = DB(cfg.home / 'app.sqlite3')
     library = Library(cfg, db)
+    slides = SlidePreview(library)
     memory = Memory(cfg, db, library)
     retrieval = NoteRetrieval(memory.notes)
     agent = Agent(cfg, db, library, memory, model)
@@ -120,11 +122,13 @@ def create_app(home=None, model=None, background=True):
             # Keep process ownership until in-flight model/file operations have exited.
             for t in threads:
                 t.join()
+            slides.close()
             lock.close()
 
     app = FastAPI(title='Hikari', lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.cfg, app.state.db = cfg, db
     app.state.library, app.state.memory, app.state.agent = library, memory, agent
+    app.state.slides = slides
     app.state.mail = mail
     app.state.note_retrieval = retrieval
 
@@ -371,6 +375,27 @@ def create_app(home=None, model=None, background=True):
         path = within(library.root, row['path'])
         return FileResponse(path, media_type='application/pdf' if path.suffix.lower() == '.pdf' else 'application/octet-stream',
                             filename=path.name, content_disposition_type='inline' if path.suffix.lower() == '.pdf' else 'attachment')
+
+    @app.post('/api/documents/{doc}/preview', dependencies=[Depends(auth)])
+    def prepare_preview(doc: str, version: str):
+        try:
+            status = slides.prepare(doc, version)
+            return JSONResponse({'status': status}, headers={'Cache-Control': 'no-store'})
+        except ValueError as error:
+            raise HTTPException(409, str(error)) from None
+        except RuntimeError as error:
+            raise HTTPException(503, str(error)) from None
+
+    @app.get('/api/documents/{doc}/preview', dependencies=[Depends(auth)])
+    def slide_preview(doc: str, version: str):
+        try:
+            slides.source(doc, version)
+        except ValueError as error:
+            raise HTTPException(409, str(error)) from None
+        path = slides.target(doc, version)
+        if not path.is_file():
+            raise HTTPException(404, '预览尚未生成，请返回资料库重新打开')
+        return FileResponse(path, media_type='application/pdf', headers={'Cache-Control': 'no-store'})
 
     @app.get('/api/sources/{eid}', dependencies=[Depends(auth)])
     def source(eid: str):

@@ -43,12 +43,31 @@ async function boot(){
     const info=await meta.json();if(info.version!==version)throw Error('原件已更新，不能用新版本替代这条引用。');
     const name=info.path.split('/').pop();$('title').textContent=name;$('title').title=info.path;document.title=name+' · Hikari';
     const url='/api/documents/'+encodeURIComponent(doc)+'/file?'+new URLSearchParams({version});
-    loadingTask=getDocument({url,withCredentials:true,isEvalSupported:false,useWasm:false,cMapUrl:'/static/vendor/pdfjs/cmaps/',cMapPacked:true,standardFontDataUrl:'/static/vendor/pdfjs/standard_fonts/'});pdf=await loadingTask.promise;
+    $('download').href=url;$('download').download=name;$('download').hidden=false;
+    let previewURL=url;
+    if(/\.pptx$/i.test(info.path)){
+      $('stage').setAttribute('aria-label','幻灯片原文');
+      $('canvas').setAttribute('aria-label','幻灯片页面图像');
+      document.querySelector('.hint').textContent='静态幻灯片预览，含隐藏页。页码与原件幻灯片顺序一致；动画、视频请下载原件查看。';
+      previewURL='/api/documents/'+encodeURIComponent(doc)+'/preview?'+new URLSearchParams({version});
+      const started=Date.now();
+      while(true){
+        message('正在准备幻灯片版面，首次打开可能需要两分钟…');
+        const response=await fetch(previewURL,{method:'POST',credentials:'same-origin',headers:{'X-Hikari':'1'}});
+        if(response.status===401)throw Error('登录已过期，请返回 Hikari 重新登录。');
+        const state=await response.json();
+        if(!response.ok)throw Error(state.detail||'幻灯片预览生成失败，请刷新重试。');
+        if(state.status==='ready')break;
+        if(Date.now()-started>150000)throw Error('幻灯片准备尚未完成，请稍后刷新；也可下载原件。');
+        if(state.status==='busy')message('主机正在准备另一份幻灯片，请稍候…');
+        await new Promise(resolve=>setTimeout(resolve,1000));
+      }
+    }
+    loadingTask=getDocument({url:previewURL,withCredentials:true,isEvalSupported:false,useWasm:false,cMapUrl:'/static/vendor/pdfjs/cmaps/',cMapPacked:true,standardFontDataUrl:'/static/vendor/pdfjs/standard_fonts/'});pdf=await loadingTask.promise;
     page=Math.max(1,Math.min(pdf.numPages,Number(params.get('page'))||1));page=Math.floor(page);
     $('total').textContent=pdf.numPages;$('page').max=pdf.numPages;
-    $('download').href=url;$('download').download=name;$('download').hidden=false;
     await render();
-  }catch(error){message(error.message?.startsWith('原件')||error.message?.startsWith('登录')?error.message:'PDF 加载失败，请检查主机与 Tailscale 连接，返回后重试。',true)}
+  }catch(error){message(error.message?.match(/^(原件|登录|幻灯片|无法生成|预览)/)?error.message:'资料加载失败，请检查主机与 Tailscale 连接，返回后重试。',true)}
 }
 window.addEventListener('pagehide',event=>{if(!event.persisted){sequence++;renderTask?.cancel();loadingTask?.destroy()}});
 boot();
