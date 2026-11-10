@@ -35,6 +35,7 @@
 扫描页、图片与图中公式暂不识别。支持 Tailscale Serve 固定私网地址；真实课程质量与 Android 真机体验仍需相应验收。
 
 - [第一版需求](docs/REQUIREMENTS.md)
+- [星辉书房静态预览与画幅验证](docs/ROOM_PREVIEW.md)
 - [邮件回复功能需求](docs/EMAIL_REQUIREMENTS.md)
 - [邮件配置、使用与验收边界](docs/EMAIL_RUNNING.md)
 - [手机与电脑邮件验收步骤](docs/EMAIL_ACCEPTANCE.md)

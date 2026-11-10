@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#241c29">
+  <title>Hikari · 星辉书房</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="room.css?v=1">
+  <script defer src="room.js?v=1"></script>
+</head>
+<body>
+  <header class="room-header">
+    <a href="/" class="brand">✳ Hikari</a>
+    <span>房间 · 静态预览</span>
+  </header>
+  <main>
+    <div class="room-heading"><h1>星辉书房</h1><p>窗边的光，刚好落在星盘上。</p></div>
+    <div class="room-viewport" tabindex="0" role="region" aria-label="星辉书房全景" aria-describedby="room-hint">
+      <img class="room-image" src="art/hikari-room.png" width="1254" height="1254" alt="阳光洒进魔法书房，左侧是床，中央铺着星盘地毯，右侧是书桌和书架。" draggable="false" fetchpriority="high">
+    </div>
+    <div class="room-footer"><p id="room-hint"><span class="mobile-hint">左右滑动，看看床边与书桌。也可以用方向键浏览。</span><span class="desktop-hint">让目光在房间里停留一会儿。</span></p><button id="recenter" type="button">回到星盘</button></div>
+    <noscript><p class="no-script">可直接左右滑动浏览房间；启用 JavaScript 后会自动对准星盘。</p></noscript>
+  </main>
+</body>
+</html>
