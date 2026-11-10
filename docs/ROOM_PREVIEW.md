@@ -18,6 +18,16 @@ ffmpeg -hide_banner -loglevel warning -n -i web/art/animation/bed-reading.mp4 -m
 
 实际内置浏览器已确认 currentSrc 指向精简版、videoWidth/videoHeight 为 960、readyState 为 4、muted 为 true、播放时间变化；暂停和恢复按钮有效。390×844 视口下场景为 600×600，滚动窗口约 375px（有桌面滚动条），无页面横向溢出；原生横滚到左端 0、右端约 225px，「回到星盘」恢复约 110px。已恢复默认浏览器窗口并保留预览标签。上述验证不代表 Android/iOS 真机、手机远程网络或长期性能验收；需要在手机刷新后体验流畅度。本轮模型调用费用为 0。
 
+## reading-bed 独立放大版（2026-11-10）
+
+新增 `web/art/animation/reading-bed-960-30-silent.mp4`，由用户提供的 `reading-bed.mp4`（640×640、60 fps、含 AAC）通过 Lanczos 高质量插值放大到 960×960、30 fps，并移除音轨。属于传统插值放大，不是 AI 超分，不保证恢复低分辨率原片缺失的细节。本次仅导出独立素材，网页默认视频仍为上面的 bed-reading 播放版。
+
+输出采用 H.264 Main / Level 3.1、yuv420p、CRF 21、最大码率 4 Mbps、faststart；共 152 帧、5.066 秒、1,212,284 字节（约 1.21 MB）。ffprobe 参数和单视频流检查、完整解码、发布文件与 local 转码输出一致性、faststart 检查通过；未做此独立素材的浏览器播放和手机真机验收。原片 SHA-256 保持 `68e39e1d10ad057066b2ebfd5e51029a80710b15414fb41558db26e2a57e8323`，未修改。无模型调用或模型费用。
+
+```powershell
+ffmpeg -hide_banner -loglevel warning -n -i web/art/animation/reading-bed.mp4 -map 0:v:0 -vf "fps=30,scale=960:960:flags=lanczos" -c:v libx264 -preset medium -crf 21 -maxrate 4M -bufsize 8M -profile:v main -level:v 3.1 -pix_fmt yuv420p -an -sn -dn -map_metadata -1 -movflags +faststart local/room-preview/reading-bed-960-30-silent.mp4
+```
+
 ## 打开
 
 正式 Hikari 启动后，登录页和侧栏都有「房间预览」入口，也可直接打开 `/static/room.html`。资源通过已有静态文件挂载提供，不需要登录，不包含个人数据。
