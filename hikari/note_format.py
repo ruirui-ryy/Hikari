@@ -74,16 +74,21 @@ def validate(meta):
     if not isinstance(meta['sources'], list) or not meta['sources']:
         raise ValueError('sources 必须包含来源；无外部原文时使用 manual 说明')
     for source in meta['sources']:
-        if not isinstance(source, dict) or not isinstance(source.get('type'), str) or source['type'] not in {'chat', 'document', 'manual'}:
-            raise ValueError('来源 type 必须为 chat/document/manual')
+        if not isinstance(source, dict) or not isinstance(source.get('type'), str) or source['type'] not in {'chat', 'document', 'manual', 'image'}:
+            raise ValueError('来源 type 必须为 chat/document/manual/image')
         fields = {'chat': ['conversation_id', 'message_id', 'excerpt'],
-                  'document': ['doc', 'version', 'position', 'excerpt'], 'manual': ['description']}[source['type']]
+                  'document': ['doc', 'version', 'position', 'excerpt'], 'manual': ['description'],
+                  'image': ['image_id', 'version', 'field', 'excerpt']}[source['type']]
         if set(source) != {'type', *fields}:
             raise ValueError('来源字段缺失或包含未知字段')
         for field in fields:
             if field == 'position' and isinstance(source.get(field), int) and source[field] > 0:
                 continue
             nonempty(source.get(field), 'sources.' + field)
+        if source['type'] == 'image':
+            identity(source['image_id'])
+            if source['field'] not in {'user_notes', 'observations', 'ocr', 'hypotheses'} or not re.fullmatch('[a-f0-9]{64}', source['version']):
+                raise ValueError('图片来源字段或版本无效')
     if not isinstance(meta['relations'], list):
         raise ValueError('relations 必须为列表')
     seen = set()

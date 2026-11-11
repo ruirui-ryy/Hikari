@@ -8,6 +8,7 @@ class ImageEdit(BaseModel):
     expected_hash: str = Field(min_length=64, max_length=64)
     title: str = Field(min_length=1, max_length=200)
     user_notes: str = Field(default='', max_length=16000)
+    auto_memory: bool | None = None
 
 
 class ImageVersion(BaseModel):
@@ -62,8 +63,11 @@ def mount_images(app, images, agent, auth, knowledge):
 
     @app.post('/api/images/{mid}/event', dependencies=[Depends(auth)])
     def event(mid: str, data: ImageEvent):
-        return knowledge.set_event(mid, data.event_id, data.decision, data.reason,
-                                   data.expected_hash, data.expected_event_hash)
+        result = knowledge.set_event(mid, data.event_id, data.decision, data.reason,
+                                     data.expected_hash, data.expected_event_hash)
+        agent.next_image_organization = 0
+        agent.wake.set()
+        return result
 
     @app.get('/api/images/{mid}/preview', dependencies=[Depends(auth)])
     def preview(mid: str):
@@ -76,14 +80,27 @@ def mount_images(app, images, agent, auth, knowledge):
 
     @app.put('/api/images/{mid}', dependencies=[Depends(auth)])
     def edit(mid: str, data: ImageEdit):
-        return images.edit(mid, data.expected_hash, data.title, data.user_notes)
+        result = images.edit(mid, data.expected_hash, data.title, data.user_notes, data.auto_memory)
+        agent.next_image_organization = 0
+        agent.wake.set()
+        return result
 
     @app.post('/api/images/{mid}/restore', dependencies=[Depends(auth)])
     def restore(mid: str, data: ImageRestore):
-        return images.restore(mid, data.expected_hash, data.revision)
+        result = images.restore(mid, data.expected_hash, data.revision)
+        agent.next_image_organization = 0
+        agent.wake.set()
+        return result
 
     @app.post('/api/images/{mid}/retry', dependencies=[Depends(auth)])
     def retry(mid: str, data: ImageVersion):
         images.retry(mid, data.expected_hash)
+        agent.wake.set()
+        return {'ok': True}
+
+    @app.post('/api/images/{mid}/organize', dependencies=[Depends(auth)])
+    def organize(mid: str, data: ImageVersion):
+        images.retry_organization(mid, data.expected_hash)
+        agent.next_image_organization = 0
         agent.wake.set()
         return {'ok': True}

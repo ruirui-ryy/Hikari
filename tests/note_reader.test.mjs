@@ -56,3 +56,15 @@ test('write uses an object body and retries the frozen request after form edits'
   assert.equal(calls[1].options.body.entries[0].body,'body');
   assert.match(h.context.$('#note-write-status').textContent,/未重复写入/);
 });
+
+test('event dates are written as entered and an inverted range keeps the form',async()=>{
+  const calls=[];const h=reader(async(path,options)=>{calls.push(options.body);return {ids:{note:'trip'}}});
+  for(const [id,value] of Object.entries({title:'香港旅行',body:'旅行经历',type:'episodic',nature:'user_statement',source:'手工录入',reason:'',from:'2025-05-01',until:'2025-05-06'}))h.context.$('#note-write-'+id).value=value;
+  await h.context.$('#note-write').onsubmit({preventDefault(){}});
+  assert.equal(calls[0].entries[0].valid_from,'2025-05-01');
+  assert.equal(calls[0].entries[0].valid_until,'2025-05-06');
+  h.context.$('#note-write-until').value='2025-04-30';
+  await h.context.$('#note-write').onsubmit({preventDefault(){}});
+  assert.equal(calls.length,1);
+  assert.match(h.context.$('#note-write-status').textContent,/结束日期/);
+});

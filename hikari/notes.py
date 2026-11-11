@@ -159,9 +159,27 @@ class NoteStore:
                     current = None
                     if source['type'] == 'document':
                         current = bool(self.library.current(source['doc'], source['version']))
+                    image_current = None
+                    if source['type'] == 'image' and getattr(self, 'image_library', None):
+                        try:
+                            image = self.image_library.read(source['image_id'])['record']
+                            field = image['user_notes'] if source['field'] == 'user_notes' else image['vision'].get(source['field'], '')
+                            image_current = digest(field) == source['version'] and source['excerpt'] in field
+                        except ValueError:
+                            image_current = False
+                        if not image_current:
+                            row['review_hints'].append('图片依据已更新：' + source['image_id'])
                     row['sources'].append(source | {'excerpt_state': 'historical_saved' if 'excerpt' in source else 'manual',
+                                                     'current_image_version': image_current,
                                                      'current_document_version': current,
                                                      'excerpt_reverified': False})
+            # One-hop dependents see image-source changes without rewriting their conclusions.
+            by_id = {r['meta']['id']: r for r in rows.values() if r['meta'] and r['available']}
+            for row in rows.values():
+                for edge in (row.get('meta') or {}).get('relations', []):
+                    base = by_id.get(edge['target']) if edge['type'] == 'derived_from' else None
+                    if base and any(h.startswith('图片依据已更新') for h in base['review_hints']):
+                        row['review_hints'].append('关联经历的图片依据已更新：' + edge['target'])
             with self.db.tx() as c:
                 c.execute('DELETE FROM memory_note_index')
                 for path, row in rows.items():

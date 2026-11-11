@@ -147,7 +147,7 @@ class ImageLibrary:
                 if (not isinstance(edge, dict) or not isinstance(edge.get('target'), str)
                         or str(UUID(edge['target'])) != edge['target'] or edge['target'] in targets
                         or not isinstance(edge.get('reason'), str) or not edge['reason'].strip()
-                        or not isinstance(edge.get('at'), str) or edge.get('actor') != 'user'):
+                        or not isinstance(edge.get('at'), str) or edge.get('actor') not in {'user', 'agent'}):
                     raise ValueError('图片经历关系格式无效')
                 if field == 'events' and not re.fullmatch('[a-f0-9]{64}', edge.get('event_hash', '')):
                     raise ValueError('图片经历版本无效')
@@ -157,6 +157,16 @@ class ImageLibrary:
         for field in ['observations', 'ocr', 'hypotheses']:
             if not isinstance(row['vision'].get(field, ''), str):
                 raise ValueError('图片识别字段无效')
+        if 'organization' in row:
+            org = row['organization']
+            if not isinstance(org, dict) or org.get('state') not in {'pending', 'done', 'questions', 'failed'}:
+                raise ValueError('图片整理状态无效')
+            if not isinstance(org.get('questions', []), list) or any(
+                    not isinstance(q, dict) or not isinstance(q.get('reason'), str)
+                    or not isinstance(q.get('event_id', ''), str) for q in org.get('questions', [])):
+                raise ValueError('图片整理问题格式无效')
+        if 'memory_opt_out' in row and type(row['memory_opt_out']) is not bool:
+            raise ValueError('自动整理选项无效')
         return row
 
     @staticmethod
@@ -265,6 +275,7 @@ class ImageLibrary:
             manual_issue = '识图文字已有人工修订，后台不会覆盖；需要重新识别时请显式排队'
         return {k: r[k] for k in ['id', 'title', 'imported_at', 'capture', 'size', 'vision', 'events']} | {
             'kind': 'image', 'hash': item['hash'], 'original_available': available,
+            'organization': r.get('organization', {'state': 'pending'}),
             'issue': '；'.join(s for s in [issue, manual_issue] if s)}
 
     def list(self):
@@ -312,6 +323,9 @@ class ImageLibrary:
             return {'id': mid, 'duplicate': False}
 
     def save(self, previous, record, actor):
+        atomic_write(previous['path'], self.propose(previous, record, actor))
+
+    def propose(self, previous, record, actor):
         """Optimistic whole-byte check protects external edits, including rendered sections."""
         if not previous['path'].exists() or digest(previous['path'].read_bytes()) != previous['hash']:
             raise ValueError('图片记录已被修改，请重新读取后再提交')
@@ -324,15 +338,21 @@ class ImageLibrary:
         self.validate(record)
         rendered = self.render(record)
         self.decode(rendered)  # Reject text that breaks the Markdown structure before publication.
-        atomic_write(previous['path'], rendered)
+        return rendered
 
-    def edit(self, mid, expected_hash, title, user_notes):
+    def edit(self, mid, expected_hash, title, user_notes, auto_memory=None):
         with self.lock:
             old = self.read(mid)
             if old['hash'] != expected_hash:
                 raise ValueError('图片记录已变化，请重新读取')
             record = copy.deepcopy(old['record'])
             record.update(title=title, user_notes=user_notes)
+            if auto_memory is not None:
+                if auto_memory and record.get('memory_opt_out'):
+                    record['memory_permission_at'] = time.time()
+                    record['memory_permission_notes_version'] = digest(user_notes) if user_notes == old['record']['user_notes'] else ''
+                record['memory_opt_out'] = not auto_memory
+            record['organization'] = {'state': 'pending'}
             self.save(old, record, 'user')
             return {'id': mid, 'hash': self.read(mid)['hash']}
 
@@ -348,7 +368,11 @@ class ImageLibrary:
             # Restoring captions must not silently undo a later event exclusion.
             record['events'] = copy.deepcopy(old['record']['events'])
             record['exclusions'] = copy.deepcopy(old['record']['exclusions'])
+            for field in ['memory_opt_out', 'memory_permission_at', 'memory_permission_notes_version']:
+                if field in old['record']:
+                    record[field] = old['record'][field]
             record['history'] = history
+            record['organization'] = {'state': 'pending'}
             self.save(old, record, 'user_restore')
             return {'id': mid}
 
@@ -360,7 +384,17 @@ class ImageLibrary:
             self.locate(old['record'])
             r = copy.deepcopy(old['record'])
             r['vision'] = {'state': 'pending'}
+            r['organization'] = {'state': 'pending'}
             self.save(old, r, 'user_retry')
+
+    def retry_organization(self, mid, expected_hash):
+        with self.lock:
+            old = self.read(mid)
+            if old['hash'] != expected_hash:
+                raise ValueError('图片资料已变化，请重新打开')
+            r = copy.deepcopy(old['record'])
+            r['organization'] = {'state': 'pending', 'retry_token': str(uuid4())}
+            self.save(old, r, 'user_organize_retry')
 
     def search(self, query, limit=20):
         if not isinstance(query, str) or not query.strip() or len(query) > 1000 or not 1 <= limit <= 100:
@@ -448,5 +482,6 @@ class ImageLibrary:
                     self.locate(r)
                 except (ValueError, OSError):
                     r['vision'] = {'state': 'failed', 'error': '识别期间原件变化或缺失，未采纳识别结果', 'at': now()}
+            r['organization'] = {'state': 'pending'}
             self.save(item, r, 'local_vision')
         return True

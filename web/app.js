@@ -1,7 +1,7 @@
 'use strict';
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const state={view:'chat',chat:null,chats:[],snapshot:'',online:true,settings:null};
-const statuses={image_processing:'本地识别图片中',mail_drafting:'邮件拟稿中',idle:'闲置 · 随时可以开始',queued:'排队中',thinking:'生成中',searching:'检索中',reading:'读取资料中',remembering:'更新记忆中',completed:'已完成',failed:'失败',interrupted:'已中断',cancelled:'已取消'};
+const statuses={image_organizing:'整理图片经历中',image_processing:'本地识别图片中',mail_drafting:'邮件拟稿中',idle:'闲置 · 随时可以开始',queued:'排队中',thinking:'生成中',searching:'检索中',reading:'读取资料中',remembering:'更新记忆中',completed:'已完成',failed:'失败',interrupted:'已中断',cancelled:'已取消'};
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const date=t=>t?new Date(t*1000).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false}):'尚未完成检查';
 function toast(text){$('#toast').textContent=text;$('#toast').classList.remove('hidden');clearTimeout(toast.timer);toast.timer=setTimeout(()=>$('#toast').classList.add('hidden'),4500)}

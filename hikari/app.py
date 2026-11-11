@@ -30,6 +30,7 @@ from .mail_api import mount_mail, sync_loop
 from .images import ImageLibrary
 from .image_api import mount_images
 from .knowledge import Knowledge
+from .image_review import ImageReview
 
 
 class Login(BaseModel):
@@ -86,6 +87,8 @@ def create_app(home=None, model=None, background=True):
     images = ImageLibrary(cfg)
     agent.images = images
     knowledge = Knowledge(memory.notes, images, retrieval)
+    memory.notes.image_library = images
+    agent.image_review = ImageReview(knowledge, memory, db)
     agent.chat_memory.knowledge = knowledge
     agent.chat_memory.retrieval = retrieval
     mail = Mail(cfg, db)
@@ -232,6 +235,8 @@ def create_app(home=None, model=None, background=True):
         queued = db.one("SELECT count(*) AS n FROM tasks WHERE status='queued'")['n']
         if not task and agent.image_active:
             task = {'status': 'image_processing'}
+        if not task and agent.image_organizing:
+            task = {'status': 'image_organizing'}
         return {'agent': task or {'status': 'idle'}, 'queued': queued, 'indexing': library.scanning,
                 'last_scan': library.last_scan, 'index_error': library.error, 'email': mail.status()}
 

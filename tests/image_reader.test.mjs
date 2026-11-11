@@ -93,3 +93,16 @@ test('event write preserves selected versions and conflict reason text',async()=
   assert.match(h.context.$('#image-event-status').textContent,/conflict/);
   assert.equal(form.fields.reason,'朋友发来的');
 });
+
+test('organization questions expose a choice and explicit retry does not reopen a closed reader',async()=>{
+  let resolve;const row=image();row.record.organization={state:'questions',questions:[{event_id:'trip',reason:'这是香港旅行的照片吗？'}]};
+  const h=harness(async(path,options)=>options?new Promise(done=>resolve=done):row);
+  await h.context.openImage('image-id');
+  assert(h.views.at(-1).body.includes('待补充'));
+  assert(h.views.at(-1).body.includes('data-organize-event="trip"'));
+  assert(h.views.at(-1).body.includes('允许自动整理经历'));
+  const before=h.views.length;
+  const pending=h.context.$('#image-organize').onclick({target:{}});
+  h.context.$('#modal').open=false;resolve({});await pending;
+  assert.equal(h.views.length,before);
+});

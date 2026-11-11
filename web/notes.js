@@ -57,6 +57,10 @@ async function prepareNoteWrite(row,kind){
     noteBase={row,kind,expected};
     $('#note-write-nature').value=kind==='derived_from'?'inference':'user_statement';
     $('#note-write-type').value=kind==='derived_from'?'semantic': 'episodic';
+    for(const [id,key] of [['note-write-from','valid_from'],['note-write-until','valid_until']]){
+      const value=kind==='derived_from'?'':row.status[key];
+      $('#'+id).value=/^\d{4}-\d{2}-\d{2}$/.test(value||'')?value:'';
+    }
     $('#note-write-reference').textContent=`${relationNames[kind]}：${row.title}（${row.id}）`;
     $('#modal').close();markdownRequest++;
     $('#note-write-title').focus();
@@ -77,6 +81,10 @@ $('#note-write').onsubmit=async e=>{
   const entry={key:'note',title:$('#note-write-title').value,body:$('#note-write-body').value,
     type:$('#note-write-type').value,nature:$('#note-write-nature').value,
     sources:[{type:'manual',description:$('#note-write-source').value}],relations:[]};
+  const from=$('#note-write-from').value,until=$('#note-write-until').value;
+  if(from&&until&&until<from){$('#note-write-status').textContent='结束日期应不早于开始日期';return;}
+  if(from)entry.valid_from=from;
+  if(until)entry.valid_until=until;
   if(noteBase)entry.relations=[{type:noteBase.kind,target:noteBase.row.id,reason:$('#note-write-reason').value}];
   const content={entries:[entry],expected:noteBase?.expected||{}};
   if(!lastNoteWrite||JSON.stringify(content)!==JSON.stringify({entries:lastNoteWrite.entries,expected:lastNoteWrite.expected}))

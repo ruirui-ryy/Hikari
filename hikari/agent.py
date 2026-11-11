@@ -56,11 +56,16 @@ class Agent:
         self.mail = None
         self.images = None
         self.image_active = False
+        self.image_review = None
+        self.image_organizing = False
+        self.next_image_organization = 0
         self.chat_memory = ChatMemory(memory, db)
 
     def recover(self):
         self.db.execute("UPDATE tasks SET status='interrupted',error='服务重启，任务已中断；可手动重试',updated=? WHERE status NOT IN ('queued','completed','failed','interrupted','cancelled')", (time.time(),))
         self.memory.reconcile()
+        if self.image_review:
+            self.image_review.recover()
         self.db.execute("UPDATE tasks SET memory_status='interrupted',memory_error='服务重启，记忆整理未完成；未自动重放' WHERE memory_status='reviewing'")
 
     def state(self, tid, status):
@@ -82,6 +87,8 @@ class Agent:
                         if self.review_idle():
                             continue
                         if self.mail and self.mail.safe_process_one(self):
+                            continue
+                        if self.image_review and self.review_image_memory():
                             continue
                         if self.images and self.review_images():
                             continue
@@ -136,12 +143,36 @@ class Agent:
             return False
         self.image_active = True
         try:
-            return self.images.recognize_one(cancelled)
+            result = self.images.recognize_one(cancelled)
+            if result:
+                self.next_image_organization = 0
+            return result
         except (ValueError, OSError):
             # A hand-edited/conflicted Markdown must not kill the serial worker.
             return False
         finally:
             self.image_active = False
+
+    def review_image_memory(self):
+        def cancelled():
+            return self.stop.is_set() or bool(self.db.one("SELECT id FROM tasks WHERE status='queued' LIMIT 1"))
+        latest = self.db.one('SELECT MAX(updated) AS updated FROM tasks')
+        if cancelled() or (latest and latest['updated'] and
+                           time.time() - latest['updated'] < self.cfg.get('memory_idle_seconds')):
+            return False
+        if time.monotonic() < self.next_image_organization:
+            return False
+        self.next_image_organization = time.monotonic() + 15
+        self.image_organizing = True
+        try:
+            result = self.image_review.run(self.model, self.cfg.get('model'), cancelled, bool(self.cfg.get('api_key')))
+            if result:
+                self.next_image_organization = 0
+            return result
+        except (ValueError, OSError):
+            return False
+        finally:
+            self.image_organizing = False
 
     def run(self, task):
         tid, scope = task['id'], task['scope']
