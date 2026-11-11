@@ -404,6 +404,8 @@ class ImageReview:
             self.db.execute("UPDATE image_organization_jobs SET state='applied' WHERE id=?", (jid,))
 
     def recover(self):
+        if hasattr(self.images, 'removal') and self.images.removal.pending():
+            return
         for row in self.db.rows("SELECT id FROM image_organization_jobs WHERE state IN ('pending','applying')"):
             try:
                 self.apply(row['id'])

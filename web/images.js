@@ -1,5 +1,6 @@
 'use strict';
 let imageRequest=0;
+let imageBucket='',imageOffset=0;
 const imageStates={pending:'等待闲置识别',complete:'已完成本地识别',failed:'识别未完成，可重试'};
 const organizationStates={pending:'等待整理',done:'已整理',questions:'待补充',failed:'整理未完成'};
 function imageCapture(capture){
@@ -18,14 +19,22 @@ async function loadImages(){
   try{
     const q=$('#image-query').value.trim();
     const scope=$('#image-scope').value||'image',mode=$('#image-mode').value||'keyword';
-    const data=q?{images:await api('/knowledge/search?'+new URLSearchParams({q,scope,mode})),issues:[]}:await api('/images');
+    const data=q?{images:await api('/knowledge/search?'+new URLSearchParams({q,scope,mode})),issues:[]}:await api('/images?'+(imageBucket?new URLSearchParams({bucket:imageBucket,offset:imageOffset,limit:40}):'overview=true'));
     if(request!==imageRequest||state.view!=='images')return;
-    $('#image-status').textContent=`${data.images.length} ${q?'条结果':'张图片'}。${data.issues.join('；')}`;
-    $('#image-results').innerHTML=q?knowledgeResults(data.images):data.images.map(imageCard).join('')||'<p class="empty">暂无图片。可以先导入几张。</p>';
+    $('#image-status').textContent=`${q?data.images.length:data.total} ${q?'条结果':'张图片'}。${data.issues.join('；')}`;
+    $('#image-results').innerHTML=q?knowledgeResults(data.images):!imageBucket?
+      (data.buckets.map(b=>`<button class="settings-card image-collection" data-image-bucket="${esc(b.key)}"><strong>${esc(b.key==='unknown'?'其他照片':b.key.replace('-',' 年 ')+' 月')}</strong><span>${b.count} 张 · 打开查看</span></button>`).join('')||'<p class="empty">暂无图片。可以先导入几张。</p>'):
+      `<div class="actions"><button id="image-back" class="secondary">返回收纳</button><span>${esc(imageBucket)} · ${imageOffset+1}–${Math.min(imageOffset+40,data.total)} / ${data.total}</span><button id="image-prev" class="secondary" ${imageOffset===0?'disabled':''}>上一页</button><button id="image-next" class="secondary" ${imageOffset+40>=data.total?'disabled':''}>下一页</button></div><div class="image-grid">${data.images.map(imageCard).join('')}</div>`;
+    $$('[data-image-bucket]').forEach(b=>b.onclick=()=>{imageBucket=b.dataset.imageBucket;imageOffset=0;loadImages()});
+    if(!q&&imageBucket){
+      $('#image-back').onclick=()=>{imageBucket='';imageOffset=0;loadImages()};
+      $('#image-prev').onclick=()=>{imageOffset=Math.max(0,imageOffset-40);loadImages()};
+      $('#image-next').onclick=()=>{imageOffset+=40;loadImages()};
+    }
     bindKnowledgeResults('#image-results');
   }catch(e){if(request===imageRequest)$('#image-status').textContent=e.message;}
 }
-$('#image-search').onsubmit=e=>{e.preventDefault();loadImages()};
+$('#image-search').onsubmit=e=>{e.preventDefault();imageBucket='';imageOffset=0;loadImages()};
 $('#refresh-images').onclick=()=>loadImages();
 $('#image-upload').onsubmit=async e=>{
   e.preventDefault();const button=e.target.querySelector('button');button.disabled=true;
@@ -59,9 +68,12 @@ async function openImage(id){
       <form id="image-event-search"><label>查找已有经历<input id="image-event-query" required maxlength="1000" placeholder="例如：香港旅行"></label><button class="secondary">查找经历</button></form><div id="image-event-results"></div>
       <form id="image-edit"><label>标题<input name="title" required maxlength="200" value="${esc(r.title)}"></label><label>用户说明<textarea name="user_notes" maxlength="16000" rows="4">${esc(r.user_notes)}</textarea></label><label class="inline"><input type="checkbox" name="auto_memory" ${r.memory_opt_out?'':'checked'}>允许自动整理经历</label><button class="primary">保存修改</button><p id="image-edit-status" role="status"></p></form>
       <div class="actions"><button id="image-retry" class="secondary" ${row.original_available?'':'disabled'}>重新排队识别</button><button id="image-organize" class="secondary" ${v.state==='complete'?'':'disabled'}>重新整理</button></div>
+      <details><summary>删除与忘记</summary><p>删除图库原图会保留文字资料和经历。彻底忘记会先列出相关内容。</p><div class="actions"><button id="image-delete-original" class="secondary" ${r.media_deleted?'disabled':''}>删除图库原图</button><button id="image-forget" class="secondary">彻底忘记</button></div></details>
       <details><summary>修订历史</summary>${r.history.map((h,i)=>`<p>${esc(h.at)} · ${esc(h.actor)} <button class="quiet" data-image-revision="${i}">恢复此修改前的版本</button></p>`).join('')||'<p>暂无修订</p>'}</details>
       <details><summary>完整 Markdown 与识别用量</summary><pre>${esc(row.markdown)}</pre></details>`);
     let eventRequest=0;const detailVersion=markdownRequest;
+    $('#image-delete-original').onclick=()=>previewImageRemoval(id,'original');
+    $('#image-forget').onclick=()=>previewImageRemoval(id,'forget');
     $('#image-event-search').onsubmit=async e=>{
       e.preventDefault();const request=++eventRequest;
       try{
@@ -96,6 +108,30 @@ async function openImage(id){
       catch(e){toast(e.message);b.disabled=false;}
     });
   }catch(e){if(request===markdownRequest&&$('#modal').open)modal('无法读取图片',`<p role="alert">${esc(e.message)}</p>`);}
+}
+
+async function previewImageRemoval(id,mode){
+  modal('清理范围','<p role="status">正在计算…</p>');const request=markdownRequest;
+  try{
+    const p=await api('/images/'+encodeURIComponent(id)+'/removal?'+new URLSearchParams({mode}));
+    if(request!==markdownRequest||!$('#modal').open)return;
+    const list=(title,items)=>items.length?`<h3>${title}（${items.length}）</h3><ul>${items.map(x=>`<li>${esc(typeof x==='string'?x:x.title)}</li>`).join('')}</ul>`:'';
+    modal(mode==='forget'?'彻底忘记这张照片':'删除图库原图',`<p><strong>${esc(p.image.title)}</strong></p><p>删除图库内 ${p.originals} 份原图及缩略图。导入来源文件保留。</p>${mode==='original'?'<p>文字资料、修订历史、经历和已有备份保留。</p>':
+      `<p>清除这张照片的文字资料、修订历史、检索缓存和聊天引用快照。</p>${list('同时删除的记忆',p.memories)}${list('保留内容、调整关联或清除历史的记忆',p.updated_memories||[])}${list('同时删除的旧格式记忆',p.legacy_memories||[])}${list('仅清除修订历史的旧格式记忆',p.history_legacy_memories||[])}${list('同时删除的整段聊天',p.chats)}${list('调整关联并清除修订历史的其他照片',p.other_images)}${list('同时删除的生成笔记',p.generated)}${list('同时删除的临时备份',p.temporary_backups||[])}${list('同时删除的完整备份文件',p.backups)}${p.backups.length?'<p>以上备份文件会整份删除，包括其中的其他资料。</p>':''}`}
+      <form id="image-removal-confirm">${mode==='forget'?'<label class="inline"><input name="confirmed" type="checkbox" required>确认清除以上内容</label>':''}<button class="primary">${mode==='forget'?'确认彻底忘记':'确认删除原图'}</button><button type="button" id="image-removal-cancel" class="secondary">返回照片</button><p id="image-removal-status" role="status"></p></form>`);
+    const version=markdownRequest;
+    $('#image-removal-cancel').onclick=()=>openImage(id);
+    $('#image-removal-confirm').onsubmit=async e=>{
+      e.preventDefault();const button=e.target.querySelector('button');button.disabled=true;
+      try{
+        await api('/images/'+encodeURIComponent(id)+'/removal',{method:'POST',body:{mode,token:p.token}});
+        if(version!==markdownRequest||!$('#modal').open)return;
+        if(mode==='original')await openImage(id);
+        else{modal('已忘记','<p>照片及预览中列出的相关内容已清除。</p>');imageBucket='';imageOffset=0;}
+        await loadImages();
+      }catch(e){if(version===markdownRequest&&$('#modal').open){$('#image-removal-status').textContent=e.message;button.disabled=false;}}
+    };
+  }catch(e){if(request===markdownRequest&&$('#modal').open)modal('无法预览清理',`<p role="alert">${esc(e.message)}</p>`);}
 }
 
 async function editImageEvent(image,event){

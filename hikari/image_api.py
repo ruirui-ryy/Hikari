@@ -19,6 +19,11 @@ class ImageRestore(ImageVersion):
     revision: int = Field(ge=0)
 
 
+class ImageRemove(BaseModel):
+    mode: str
+    token: str = Field(min_length=64, max_length=64)
+
+
 class ImageEvent(ImageVersion):
     event_id: str = Field(min_length=36, max_length=36)
     decision: str
@@ -36,8 +41,8 @@ def mount_images(app, images, agent, auth, knowledge):
         return knowledge.events(q)
 
     @app.get('/api/images', dependencies=[Depends(auth)])
-    def catalog():
-        return images.list()
+    def catalog(overview: bool = False, bucket: str | None = None, offset: int = 0, limit: int = 40):
+        return images.catalog(bucket, offset, limit) if overview or bucket is not None else images.list()
 
     @app.get('/api/images/search', dependencies=[Depends(auth)])
     def search(q: str, limit: int = 20):
@@ -104,3 +109,14 @@ def mount_images(app, images, agent, auth, knowledge):
         agent.next_image_organization = 0
         agent.wake.set()
         return {'ok': True}
+
+    @app.get('/api/images/{mid}/removal', dependencies=[Depends(auth)])
+    def removal_preview(mid: str, mode: str):
+        return images.removal.preview(mid, mode)
+
+    @app.post('/api/images/{mid}/removal', dependencies=[Depends(auth)])
+    def remove(mid: str, data: ImageRemove):
+        result = images.removal.execute(mid, data.mode, data.token)
+        agent.next_image_organization = 0
+        agent.wake.set()
+        return result

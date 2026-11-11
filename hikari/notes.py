@@ -130,6 +130,10 @@ class NoteStore:
         """Rebuild only derived state. Journal and snapshots are never deleted here."""
         with self.lock:
             rows = self._decode(self._files())
+            blocked = self.removal.blocked('notes') if hasattr(self, 'removal') else set()
+            for row in rows.values():
+                if row['meta'] and row['meta']['id'] in blocked:
+                    row['issues'].append('图片清理尚未完成')
             for op in self.db.rows("SELECT * FROM memory_operations WHERE state IN ('pending','conflict')"):
                 plan = json.loads(op['plan'])
                 ids = {item['id'] for item in plan if item.get('id')}
@@ -360,7 +364,10 @@ class NoteStore:
 
     def recover(self):
         with self.lock:
+            blocked = self.removal.blocked_operations() if hasattr(self, 'removal') else set()
             for op in self.db.rows("SELECT id FROM memory_operations WHERE state='pending' ORDER BY created,id"):
+                if op['id'] in blocked:
+                    continue
                 try:
                     self._finish(op['id'])
                 except ValueError:

@@ -7,7 +7,7 @@ function harness(api){
   const nodes={},views=[];
   const context={api,URLSearchParams,state:{view:'images'},markdownRequest:0,
     esc:s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;'),
-    toast(){},confirm:()=>true,
+    toast(){},confirm:()=>true,bindKnowledgeResults(){},knowledgeResults:rows=>rows.map(r=>r.title).join(','),
     FormData:class{constructor(form){this.fields=Object.entries(form.fields)}[Symbol.iterator](){return this.fields[Symbol.iterator]()}},
     $:s=>nodes[s]??=(s==='#modal'?{open:true}:{}),$$:()=>[],
     modal(title,body){context.markdownRequest++;context.$('#modal').open=true;views.push({title,body})}};
@@ -105,4 +105,56 @@ test('organization questions expose a choice and explicit retry does not reopen 
   const pending=h.context.$('#image-organize').onclick({target:{}});
   h.context.$('#modal').open=false;resolve({});await pending;
   assert.equal(h.views.length,before);
+});
+
+test('gallery starts with month collections and fetches only a selected page',async()=>{
+  const paths=[];
+  const h=harness(async path=>{paths.push(path);return path.includes('overview=')?
+    {total:2000,buckets:[{key:'2025-05',count:90}],issues:[]}:
+    {total:90,images:[{...image(),vision:{state:'complete'}}],issues:[]}});
+  h.context.$('#image-query').value='';
+  await h.context.loadImages();
+  assert.equal(paths[0],'/images?overview=true');
+  assert.match(h.context.$('#image-results').innerHTML,/2025 年 05 月/);
+  assert(!h.context.$('#image-results').innerHTML.includes('<img'));
+  vm.runInContext("imageBucket='2025-05';imageOffset=40",h.context);
+  await h.context.loadImages();
+  assert.match(paths[1],/bucket=2025-05&offset=40&limit=40/);
+  assert.match(h.context.$('#image-results').innerHTML,/41–80/);
+  await h.context.$('#image-back').onclick();
+  assert.equal(paths.at(-1),'/images?overview=true');
+});
+
+function removalPreview(){return {image:{title:'photo'},originals:1,token:'scope-version',
+  memories:[{title:'trip'}],chats:[{title:'discussion'}],other_images:[],backups:['old.zip'],generated:[]};}
+
+test('forget requires an impact preview and a late preview cannot replace another modal',async()=>{
+  let resolve;const h=harness(()=>new Promise(done=>resolve=done));
+  const pending=h.context.previewImageRemoval('photo','forget');
+  h.context.modal('other','keep');resolve(removalPreview());await pending;
+  assert.equal(h.views.at(-1).body,'keep');
+  const ready=harness(async()=>removalPreview());
+  await ready.context.previewImageRemoval('photo','forget');
+  const body=ready.views.at(-1).body;
+  for(const text of ['trip','discussion','old.zip','整份删除','type="checkbox" required'])assert(body.includes(text));
+});
+
+test('removal submits the frozen scope and preserves errors without reopening',async()=>{
+  for(const outcome of ['conflict','closed']){
+    let resolve,reject;const calls=[];
+    const h=harness(async(path,options)=>{
+      calls.push({path,options});if(!options)return removalPreview();
+      return new Promise((done,fail)=>{resolve=done;reject=fail});
+    });
+    await h.context.previewImageRemoval('photo','forget');
+    const count=h.views.length,button={};
+    const pending=h.context.$('#image-removal-confirm').onsubmit({preventDefault(){},target:{querySelector:()=>button}});
+    assert.equal(calls[1].options.body.token,'scope-version');
+    assert.equal(calls[1].options.body.mode,'forget');
+    if(outcome==='closed'){h.context.$('#modal').open=false;resolve({ok:true})}
+    else reject(Error('请重新预览'));
+    await pending;
+    assert.equal(h.views.length,count);
+    if(outcome==='conflict')assert.match(h.context.$('#image-removal-status').textContent,/重新预览/);
+  }
 });

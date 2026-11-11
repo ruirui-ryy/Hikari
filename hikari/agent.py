@@ -63,6 +63,8 @@ class Agent:
 
     def recover(self):
         self.db.execute("UPDATE tasks SET status='interrupted',error='服务重启，任务已中断；可手动重试',updated=? WHERE status NOT IN ('queued','completed','failed','interrupted','cancelled')", (time.time(),))
+        if self.removal_pending():
+            return
         self.memory.reconcile()
         if self.image_review:
             self.image_review.recover()
@@ -71,8 +73,15 @@ class Agent:
     def state(self, tid, status):
         self.db.execute('UPDATE tasks SET status=?,updated=? WHERE id=?', (status, time.time(), tid))
 
+    def removal_pending(self):
+        return bool(self.images and hasattr(self.images, 'removal') and self.images.removal.pending())
+
     def loop(self):
         while not self.stop.is_set():
+            if self.removal_pending():
+                self.wake.wait(1)
+                self.wake.clear()
+                continue
             with self.execution_lock, self.db.tx() as c:
                 record = c.execute("SELECT * FROM tasks WHERE status='queued' ORDER BY created,id LIMIT 1").fetchone()
                 row = dict(record) if record else None
@@ -82,6 +91,8 @@ class Agent:
             if not row:
                 try:
                     with self.execution_lock:
+                        if self.removal_pending():
+                            continue
                         if self.mail and self.mail.safe_process_one(self, manual_only=True):
                             continue
                         if self.review_idle():
@@ -99,6 +110,8 @@ class Agent:
                 continue
             try:
                 with self.execution_lock:
+                    if self.removal_pending() or not self.db.one('SELECT id FROM tasks WHERE id=?', (row['id'],)):
+                        continue
                     self.run(row)
             except InterruptedError:
                 self.db.execute("UPDATE tasks SET status='interrupted',error='服务停止，任务已中断',updated=? WHERE id=?", (time.time(), row['id']))
@@ -248,7 +261,7 @@ class Agent:
         The user explicitly chose sending related chats and memories to the configured
         DeepSeek endpoint for idle batch extraction (instead of one call per turn).
         """
-        if self.stop.is_set():
+        if self.stop.is_set() or self.removal_pending():
             return False
         with self.db.tx() as c:
             if c.execute("SELECT id FROM tasks WHERE status='queued' LIMIT 1").fetchone():

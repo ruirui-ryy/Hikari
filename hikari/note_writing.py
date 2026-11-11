@@ -48,6 +48,8 @@ class NoteWriting:
         fingerprint = digest(payload)
         store = self.store
         with store.lock:
+            if hasattr(store, 'removal') and store.removal.pending():
+                raise ValueError('图片清理尚未完成，请先完成清理后再写入记忆')
             request = store.db.one('SELECT * FROM memory_write_requests WHERE request=?', (request_id,))
             if request and request['fingerprint'] != fingerprint:
                 raise ValueError('同一 request_id 的内容不能改变')

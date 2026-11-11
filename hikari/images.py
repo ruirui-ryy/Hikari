@@ -167,6 +167,8 @@ class ImageLibrary:
                 raise ValueError('图片整理问题格式无效')
         if 'memory_opt_out' in row and type(row['memory_opt_out']) is not bool:
             raise ValueError('自动整理选项无效')
+        if 'media_deleted' in row and type(row['media_deleted']) is not bool:
+            raise ValueError('原图删除状态无效')
         return row
 
     @staticmethod
@@ -238,7 +240,8 @@ class ImageLibrary:
             duplicates = {mid for mid in ids if ids.count(mid) > 1}
             if duplicates:
                 errors.append('存在重复图片 ID，相关记录已隔离')
-            return [r for r in rows if r['record']['id'] not in duplicates], errors
+            blocked = self.removal.blocked('images') if hasattr(self, 'removal') else set()
+            return [r for r in rows if r['record']['id'] not in duplicates | blocked], errors
 
     def read(self, mid):
         with self.lock:
@@ -249,6 +252,8 @@ class ImageLibrary:
             return row
 
     def locate(self, record):
+        if record.get('media_deleted'):
+            raise ValueError('图库原图已删除，文字资料仍保留')
         path = within(self.media, record['media'])
         if path.is_file():
             if fingerprint(path) != record['sha256']:
@@ -282,7 +287,28 @@ class ImageLibrary:
         rows, errors = self.scan()
         return {'images': [self.summary(r) for r in rows], 'issues': errors}
 
+    @staticmethod
+    def bucket(record):
+        stamp = record['capture'].get('datetime_original') or record['imported_at']
+        return stamp[:7] if re.fullmatch(r'\d{4}-\d{2}', stamp[:7]) else 'unknown'
+
+    def catalog(self, bucket=None, offset=0, limit=40):
+        if offset < 0 or not 1 <= limit <= 100:
+            raise ValueError('分页范围无效')
+        rows, errors = self.scan()
+        groups = {}
+        for item in rows:
+            key = self.bucket(item['record'])
+            groups[key] = groups.get(key, 0) + 1
+        if bucket is None:
+            return dict(total=len(rows), buckets=[dict(key=k, count=v) for k, v in sorted(groups.items(), reverse=True)], issues=errors)
+        selected = sorted((r for r in rows if self.bucket(r['record']) == bucket),
+                          key=lambda r: (r['record']['capture'].get('datetime_original') or r['record']['imported_at'], r['record']['id']), reverse=True)
+        return dict(total=len(selected), images=[self.summary(r) for r in selected[offset:offset+limit]], issues=errors)
+
     def import_bytes(self, data, name):
+        if hasattr(self, 'removal') and self.removal.pending():
+            raise ValueError('图片清理尚未完成，请先在主机完成清理后再导入')
         if len(data) > self.cfg.get('max_upload_mb') * 1024 * 1024:
             raise ValueError('图片超过上传大小上限')
         suffix, size, capture = inspect_image(data)
@@ -291,6 +317,8 @@ class ImageLibrary:
             raise ValueError('文件名无效')
         sha = digest(data)
         with self.lock:
+            if hasattr(self, 'removal') and self.removal.pending():
+                raise ValueError('图片清理尚未完成，请先在主机完成清理后再导入')
             rows, _ = self.scan()
             old = next((r for r in rows if r['record']['sha256'] == sha), None)
             media = self.media / (sha + suffix)
@@ -310,8 +338,16 @@ class ImageLibrary:
                         raise ValueError('并发导入发生原件冲突，未覆盖现有文件')
             if old:
                 r = copy.deepcopy(old['record'])
-                if not any(s['name'] == name for s in r['imports']):
-                    r['imports'].append({'name': name, 'at': now()})
+                restored = r.pop('media_deleted', False)
+                if restored or not any(s['name'] == name for s in r['imports']):
+                    r['media'] = media.name
+                    if restored:
+                        r['organization'] = {'state': 'pending'}
+                        if r['vision'].get('error') == '图库原图已删除':
+                            r['vision'].update(state='pending')
+                            r['vision'].pop('error', None)
+                    if not any(s['name'] == name for s in r['imports']):
+                        r['imports'].append({'name': name, 'at': now()})
                     self.save(old, r, 'import')
                 return {'id': r['id'], 'duplicate': True}
             mid = str(uuid4())
@@ -368,9 +404,10 @@ class ImageLibrary:
             # Restoring captions must not silently undo a later event exclusion.
             record['events'] = copy.deepcopy(old['record']['events'])
             record['exclusions'] = copy.deepcopy(old['record']['exclusions'])
-            for field in ['memory_opt_out', 'memory_permission_at', 'memory_permission_notes_version']:
+            for field in ['memory_opt_out', 'memory_permission_at', 'memory_permission_notes_version', 'media_deleted']:
                 if field in old['record']:
                     record[field] = old['record'][field]
+            record['media_deleted'] = old['record'].get('media_deleted', False)
             record['history'] = history
             record['organization'] = {'state': 'pending'}
             self.save(old, record, 'user_restore')
@@ -432,6 +469,7 @@ class ImageLibrary:
         """Called only by the existing serial idle worker; one request per image."""
         rows, _ = self.scan()
         item = next((r for r in rows if r['record']['vision']['state'] == 'pending'
+                     and not r['record'].get('media_deleted')
                      and not r['record']['vision'].get('manual_override')
                      and markdown_body(r['markdown']) == markdown_body(self.render(r['record']))), None)
         if not item or cancelled():
