@@ -31,13 +31,26 @@ ocr（确实可辨认的原文字，保留繁体字，看不清不补全）、hy
 不得猜测拍摄时间、GPS、拍摄者、用户是否到过这里、人物身份/关系/心理，也不生成事件记忆。
 画面描述只包含可见场景、物体和动作，不确定的识别放在 hypotheses。没有相应内容时使用空字符串。'''
 
+LEGACY_HEADINGS = {
+    '## 拍摄信息（文件记载，非真实性保证）': '## 拍摄信息',
+    '## 模型画面描述（未人工核验）': '## 画面描述',
+    '## 图片文字（模型识别，可能有误）': '## 图片文字',
+    '## 模型推测（待核实）': '## 推测',
+}
+
+
+def normalize_headings(body):
+    for old, new in LEGACY_HEADINGS.items():
+        body = re.sub('^' + re.escape(old) + '$', new, body, flags=re.M)
+    return body
+
 
 def now():
     return datetime.now().astimezone().isoformat()
 
 
 def markdown_body(text):
-    return re.split(r'^---\s*$', text.replace('\r\n', '\n'), maxsplit=2, flags=re.M)[2]
+    return normalize_headings(re.split(r'^---\s*$', text.replace('\r\n', '\n'), maxsplit=2, flags=re.M)[2])
 
 
 def inspect_image(data):
@@ -145,11 +158,11 @@ class ImageLibrary:
         meta['vision']['text_sha256'] = digest(json.dumps(
             [v.get(k, '') for k in ['observations', 'ocr', 'hypotheses']], ensure_ascii=False))
         return ('---\n' + yaml.safe_dump(meta, allow_unicode=True, sort_keys=False) + '---\n\n'
-                + '# ' + row['title'] + '\n\n## 拍摄信息（文件记载，非真实性保证）\n\n'
+                + '# ' + row['title'] + '\n\n## 拍摄信息\n\n'
                 + json.dumps(row['capture'], ensure_ascii=False) + '\n\n'
-                + '## 模型画面描述（未人工核验）\n\n' + v.get('observations', '') + '\n\n'
-                + '## 图片文字（模型识别，可能有误）\n\n' + v.get('ocr', '') + '\n\n'
-                + '## 模型推测（待核实）\n\n' + v.get('hypotheses', '') + '\n\n'
+                + '## 画面描述\n\n' + v.get('observations', '') + '\n\n'
+                + '## 图片文字\n\n' + v.get('ocr', '') + '\n\n'
+                + '## 推测\n\n' + v.get('hypotheses', '') + '\n\n'
                 + '## 用户说明\n\n' + row['user_notes'] + '\n')
 
     @staticmethod
@@ -158,6 +171,7 @@ class ImageLibrary:
         parts = re.split(r'^---\s*$', text, maxsplit=2, flags=re.M)
         if len(parts) != 3 or parts[0]:
             raise ValueError('图片 Markdown 缺少元信息')
+        parts[2] = normalize_headings(parts[2])
         # SafeLoader gives native collections, StrictLoader's constructor rejects duplicate keys.
         class Loader(yaml.SafeLoader):
             pass
@@ -169,8 +183,7 @@ class ImageLibrary:
         if not title:
             raise ValueError('图片资料缺少标题')
         row['title'] = title[1]
-        sections = ['## 拍摄信息（文件记载，非真实性保证）', '## 模型画面描述（未人工核验）',
-                    '## 图片文字（模型识别，可能有误）', '## 模型推测（待核实）', '## 用户说明']
+        sections = ['## 拍摄信息', '## 画面描述', '## 图片文字', '## 推测', '## 用户说明']
         blocks = re.split('^(' + '|'.join(re.escape(h) for h in sections) + ')\\s*$', parts[2], flags=re.M)
         if len(blocks) != 11 or blocks[1::2] != sections:
             raise ValueError('图片 Markdown 章节缺失或重复')
@@ -348,7 +361,7 @@ class ImageLibrary:
             overlap = terms & set(tokens(text).split())
             if overlap:
                 hits.append(self.summary(item) | {'score': len(overlap), 'matched_terms': sorted(overlap),
-                                                 'group': 'possible', 'reason': '图片文字或拍摄信息匹配，未确认个人经历归属'})
+                                                 'group': 'possible', 'reason': '匹配关键词：' + '、'.join(sorted(overlap))})
         return sorted(hits, key=lambda r: (-r['score'], r['id']))[:limit]
 
     def preview(self, mid, edge=480):

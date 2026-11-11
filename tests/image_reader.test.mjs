@@ -15,14 +15,16 @@ function harness(api){
   return {context,nodes,views};
 }
 function image(){return {id:'image-id',title:'<script>title</script>',hash:'current-hash',original_available:true,
-  vision:{state:'complete'},markdown:'source',record:{title:'photo',capture:{},user_notes:'朋友发来的',history:[],
+  vision:{state:'complete'},markdown:'source',record:{title:'photo',capture:{datetime_original:'2025-11-08T14:39:30'},user_notes:'朋友发来的',history:[],
     vision:{state:'complete',observations:'海港',ocr:'天星小輪',hypotheses:'疑似香港'}}};}
 
 test('image details separate file claims, model observations, OCR, guesses and user notes',async()=>{
   const h=harness(async()=>image());await h.context.openImage('image-id');
   const body=h.views.at(-1).body;
-  for(const text of ['非真实性保证','未人工核验','识别结果可能有误','待核实','朋友发来的'])assert(body.includes(text));
+  for(const text of ['拍摄信息','画面描述','图片文字','推测','朋友发来的'])assert(body.includes(text));
   assert(body.includes('天星小輪'));
+  assert(body.includes('2025-11-08 14:39:30'));
+  assert(!body.includes('datetime_original'));
   assert(!body.includes('<script>'));
 });
 

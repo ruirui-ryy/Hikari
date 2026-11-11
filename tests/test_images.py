@@ -98,8 +98,8 @@ def test_edit_conflict_and_non_destructive_restore(images):
 def test_handwritten_body_is_not_discarded_and_next_image_can_progress(images):
     mid = images.import_bytes(picture(), 'one.png')['id']
     first = images.read(mid)
-    first['path'].write_text(first['markdown'].replace('## 模型画面描述（未人工核验）\n\n',
-                                                     '## 模型画面描述（未人工核验）\n\n手工修订：红色测试图'), encoding='utf-8')
+    first['path'].write_text(first['markdown'].replace('## 画面描述\n\n',
+                                                     '## 画面描述\n\n手工修订：红色测试图'), encoding='utf-8')
     handmade = first['path'].read_bytes()
     next_id = images.import_bytes(picture('blue'), 'two.png')['id']
     assert images.recognize_one(transport=vision_transport())
@@ -253,3 +253,25 @@ def test_unknown_structural_hand_edits_are_preserved(images):
     with pytest.raises(ValueError, match='手工修改'):
         images.edit(mid, images.read(mid)['hash'], 'photo', '')
     assert row['path'].read_bytes() == snapshot
+
+
+def test_existing_heading_format_remains_readable_and_processable(images):
+    mid = images.import_bytes(picture(), 'existing.png')['id']
+    row = images.read(mid)
+    legacy = row['markdown']
+    for current, old in [
+        ('## 拍摄信息', '## 拍摄信息（文件记载，非真实性保证）'),
+        ('## 画面描述', '## 模型画面描述（未人工核验）'),
+        ('## 图片文字', '## 图片文字（模型识别，可能有误）'),
+        ('## 推测', '## 模型推测（待核实）'),
+    ]:
+        legacy = legacy.replace(current, old)
+    row['path'].write_text(legacy, encoding='utf-8')
+    before = row['path'].read_bytes()
+    assert images.read(mid)['record']['title'] == 'existing'
+    assert not images.summary(images.read(mid))['issue']
+    assert row['path'].read_bytes() == before
+    assert images.recognize_one(transport=vision_transport())
+    updated = images.read(mid)
+    assert updated['record']['vision']['state'] == 'complete'
+    assert '## 画面描述\n' in updated['markdown']
