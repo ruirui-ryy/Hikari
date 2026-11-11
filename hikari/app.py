@@ -27,6 +27,8 @@ from .slides import SlidePreview
 from .memory import Memory
 from .mail import Mail
 from .mail_api import mount_mail, sync_loop
+from .images import ImageLibrary
+from .image_api import mount_images
 
 
 class Login(BaseModel):
@@ -80,6 +82,8 @@ def create_app(home=None, model=None, background=True):
     memory = Memory(cfg, db, library)
     retrieval = NoteRetrieval(memory.notes)
     agent = Agent(cfg, db, library, memory, model)
+    images = ImageLibrary(cfg)
+    agent.images = images
     mail = Mail(cfg, db)
     agent.mail = mail
     if (cfg.home / 'email-secret.dpapi').exists():
@@ -131,6 +135,7 @@ def create_app(home=None, model=None, background=True):
     app.state.slides = slides
     app.state.mail = mail
     app.state.note_retrieval = retrieval
+    app.state.images = images
 
     @app.middleware('http')
     async def headers_and_origin(request: Request, call_next):
@@ -164,6 +169,7 @@ def create_app(home=None, model=None, background=True):
             raise HTTPException(401, '请登录')
 
     mount_mail(app, mail, agent, auth)
+    mount_images(app, images, agent, auth)
 
     @app.get('/api/health')
     def health():
@@ -219,6 +225,8 @@ def create_app(home=None, model=None, background=True):
         if not task and agent.active:
             task = db.one("SELECT id,chat,'remembering' AS status,updated FROM tasks WHERE id=? AND memory_status='reviewing'", (agent.active,))
         queued = db.one("SELECT count(*) AS n FROM tasks WHERE status='queued'")['n']
+        if not task and agent.image_active:
+            task = {'status': 'image_processing'}
         return {'agent': task or {'status': 'idle'}, 'queued': queued, 'indexing': library.scanning,
                 'last_scan': library.last_scan, 'index_error': library.error, 'email': mail.status()}
 
@@ -506,7 +514,7 @@ def create_app(home=None, model=None, background=True):
         filename = 'hikari-' + time.strftime('%Y%m%d-%H%M%S') + '-' + uid()[:6] + '.zip'
         path = cfg.home / 'backups' / filename
         snapshot = cfg.home / 'staging' / (uid() + '.sqlite3')
-        with agent.execution_lock, mail.submission_lock, mail.sync_lock, mail.lock, library.lock, memory.lock, db.lock:
+        with agent.execution_lock, mail.submission_lock, mail.sync_lock, mail.lock, library.lock, memory.lock, images.lock, db.lock:
             if agent.active or db.one("SELECT id FROM tasks WHERE status NOT IN ('completed','failed','interrupted','cancelled')"):
                 raise ValueError('请等待任务处理完毕后备份')
             try:
@@ -516,11 +524,11 @@ def create_app(home=None, model=None, background=True):
                     dst.commit()
                 with zipfile.ZipFile(path, 'w', zipfile.ZIP_DEFLATED) as z:
                     z.write(snapshot, 'app.sqlite3')
-                    for folder in ['memory', 'generated', 'email']:
+                    for folder in ['memory', 'generated', 'email', 'images', 'media']:
                         for file in (cfg.home / folder).rglob('*'):
                             if file.is_file() and file.resolve().is_relative_to((cfg.home / folder).resolve()):
                                 z.write(file, file.relative_to(cfg.home).as_posix())
-                    z.writestr('RESTORE.txt', '此备份包含邮件正文、附件、草稿、发送记录及个人资料。停服后恢复 app.sqlite3、memory、generated、email；资料原件及含密钥的 config.json、email-secret.dpapi 请在主机另外备份。旧备份不会随邮件清理而删除。恢复前保留当前数据副本。')
+                    z.writestr('RESTORE.txt', '此备份包含聊天、记忆、邮件及图库原件和 Markdown 图片资料。停服后恢复 app.sqlite3、memory、generated、email、images、media；课程资料原件及含密钥的 config.json、email-secret.dpapi 请在主机另外备份。本地模型和可重建缓存不包含在内。旧备份不会随资料清理而删除。恢复前保留当前数据副本。')
             finally:
                 snapshot.unlink(missing_ok=True)
         return {'filename': filename}

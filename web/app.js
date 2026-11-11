@@ -1,7 +1,7 @@
 'use strict';
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const state={view:'chat',chat:null,chats:[],snapshot:'',online:true,settings:null};
-const statuses={mail_drafting:'邮件拟稿中',idle:'闲置 · 随时可以开始',queued:'排队中',thinking:'生成中',searching:'检索中',reading:'读取资料中',remembering:'更新记忆中',completed:'已完成',failed:'失败',interrupted:'已中断',cancelled:'已取消'};
+const statuses={image_processing:'本地识别图片中',mail_drafting:'邮件拟稿中',idle:'闲置 · 随时可以开始',queued:'排队中',thinking:'生成中',searching:'检索中',reading:'读取资料中',remembering:'更新记忆中',completed:'已完成',failed:'失败',interrupted:'已中断',cancelled:'已取消'};
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const date=t=>t?new Date(t*1000).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false}):'尚未完成检查';
 function toast(text){$('#toast').textContent=text;$('#toast').classList.remove('hidden');clearTimeout(toast.timer);toast.timer=setTimeout(()=>$('#toast').classList.add('hidden'),4500)}
@@ -42,7 +42,7 @@ async function selectChat(id){state.chat=id;state.snapshot='';localStorage.setIt
 async function newChat(){const c=await api('/chats',{method:'POST',body:{title:'新对话'}});await loadChats();await selectChat(c.id)}
 $('#new-chat').onclick=()=>newChat().catch(e=>toast(e.message));
 $$('#nav button').forEach(b=>b.onclick=()=>switchView(b.dataset.view).catch(e=>toast(e.message)));
-async function switchView(view){state.view=view;$$('.view').forEach(el=>el.classList.toggle('hidden',el.id!=='view-'+view));$$('#nav button').forEach(b=>b.classList.toggle('selected',b.dataset.view===view));$('#page-title').textContent={chat:'对话',library:'资料库',memory:'长期记忆',settings:'设置',email:'邮件'}[view];if(view==='chat')await loadChat();if(view==='library')await loadLibrary();if(view==='memory')await loadMemories();if(view==='settings')await loadSettings();if(view==='email')await loadEmail()}
+async function switchView(view){state.view=view;$$('.view').forEach(el=>el.classList.toggle('hidden',el.id!=='view-'+view));$$('#nav button').forEach(b=>b.classList.toggle('selected',b.dataset.view===view));$('#page-title').textContent={chat:'对话',library:'资料库',images:'图片',memory:'长期记忆',settings:'设置',email:'邮件'}[view];if(view==='chat')await loadChat();if(view==='library')await loadLibrary();if(view==='memory')await loadMemories();if(view==='images')await loadImages();if(view==='settings')await loadSettings();if(view==='email')await loadEmail()}
 function welcome(){return `<div class="welcome"><div class="symbol">✳</div><p class="eyebrow">A LITTLE LIGHT, A NEW UNDERSTANDING</p><h1>今天，想弄懂些什么？</h1><p>从一个问题开始，连接你的资料与新的理解。</p><div class="suggestions"><button data-suggest="结合我的资料，解释一个我正在学习的概念">◌ 理清一个概念<small>从原文出发，找到直观的解释</small></button><button data-suggest="请先查看资料目录，帮我选择一个主题开始学习">▤ 开始一段学习<small>循序理解，再用练习检验</small></button><button data-suggest="请比较资料中对同一主题的不同讲解">⇄ 连接不同资料<small>寻找共同点，也看清差异</small></button><button id="welcome-chats">◇ 继续之前的对话<small>回到尚未完成的思考</small></button></div></div>`}
 async function loadChat(){
   if(!state.chat){$('#messages').innerHTML=welcome();bindWelcome();$('#task-list').innerHTML='';$('#chat-title').textContent='新的开始 · 会话';$('#scope-label').textContent='◌ 全部资料';return}

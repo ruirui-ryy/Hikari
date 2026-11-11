@@ -42,6 +42,7 @@
 - [手机与电脑邮件验收步骤](docs/EMAIL_ACCEPTANCE.md)
 - [架构设计](docs/ARCHITECTURE.md)
 - [长期记忆目标架构与分层实施顺序](docs/MEMORY_ARCHITECTURE.md)
+- [图片资料库：设计、第一阶段使用与验收](docs/IMAGE_LIBRARY.md)
 - [技术核查与验收计划](docs/VALIDATION.md)
 - [运行、外网连接与恢复](docs/RUNNING.md)
 

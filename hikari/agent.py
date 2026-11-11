@@ -54,6 +54,8 @@ class Agent:
         self.active = None
         self.execution_lock = threading.RLock()
         self.mail = None
+        self.images = None
+        self.image_active = False
         self.chat_memory = ChatMemory(memory, db)
 
     def recover(self):
@@ -80,6 +82,8 @@ class Agent:
                         if self.review_idle():
                             continue
                         if self.mail and self.mail.safe_process_one(self):
+                            continue
+                        if self.images and self.review_images():
                             continue
                 finally:
                     self.active = None
@@ -122,6 +126,22 @@ class Agent:
             if choice.get('finish_reason') == 'length':
                 raise ValueError('模型输出达到长度上限，请缩小问题范围后重试')
             return choice['message'] | {'_usage': data.get('usage', {})}
+
+    def review_images(self):
+        def cancelled():
+            return self.stop.is_set() or bool(self.db.one("SELECT id FROM tasks WHERE status='queued' LIMIT 1"))
+        latest = self.db.one('SELECT MAX(updated) AS updated FROM tasks')
+        if cancelled() or (latest and latest['updated'] and
+                           time.time() - latest['updated'] < self.cfg.get('memory_idle_seconds')):
+            return False
+        self.image_active = True
+        try:
+            return self.images.recognize_one(cancelled)
+        except (ValueError, OSError):
+            # A hand-edited/conflicted Markdown must not kill the serial worker.
+            return False
+        finally:
+            self.image_active = False
 
     def run(self, task):
         tid, scope = task['id'], task['scope']
