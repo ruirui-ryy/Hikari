@@ -359,7 +359,7 @@ class Agent:
                 self.urls = []
 
             def handle_starttag(self, tag, attrs):
-                self.urls.extend(value for key, value in attrs if key == 'href' and value)
+                self.urls.extend(value for key, value in attrs if key in {'href', 'src'} and value)
 
         links = Links()
         links.feed(text)
@@ -374,12 +374,20 @@ class Agent:
                 path = posixpath.normpath('/' + urlsplit(candidate).path.lstrip('/'))
             except ValueError:
                 raise ValueError('回答依据链接格式无效，请使用本轮读取返回的引用') from None
+            if path.startswith('/api/images/'):
+                raise ValueError('图片链接请使用本轮读取返回的引用')
             if not path.startswith('/api/sources/'):
                 continue
             eid = path[len('/api/sources/'):]
+            if eid.endswith('/image'):
+                eid = eid[:-6]
+                if not self.db.one('SELECT id FROM image_read_evidence WHERE id=? AND task=?', (eid, tid)):
+                    raise ValueError('图片链接需要本轮读取')
+                continue
             row = evidence.get(eid)
             if row:
                 if not self.library.current(row['doc'], row['version']):
                     raise ValueError('回答引用未通过原件版本核验，资料可能已更新，请重新提问')
-            elif not self.db.one('SELECT id FROM memory_read_evidence WHERE id=? AND task=?', (eid, tid)):
+            elif (not self.db.one('SELECT id FROM memory_read_evidence WHERE id=? AND task=?', (eid, tid))
+                  and not self.db.one('SELECT id FROM image_read_evidence WHERE id=? AND task=?', (eid, tid))):
                 raise ValueError('回答依据链接未通过本轮读取核验；历史回答链接不能作为本轮依据，请重新读取')

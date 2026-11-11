@@ -28,10 +28,12 @@ def sample():
     return buffer.getvalue()
 
 
-app = create_app(ROOT / 'local' / 'image-preview-v1', background=False)
+from image_knowledge_samples import seed
+
+app = create_app(ROOT / 'local' / 'image-relations-preview', background=False)
 app.state.demo = True
 app.state.cfg.save({'username': 'preview', 'password': password_hash('local-preview-only')})
-app.state.images.import_bytes(sample(), '虚构验收-香港旅行.png')
+seed(app)
 
 if __name__ == '__main__':
     uvicorn.run(app, host='127.0.0.1', port=8768, access_log=False, proxy_headers=False)

@@ -18,7 +18,22 @@ class ImageRestore(ImageVersion):
     revision: int = Field(ge=0)
 
 
-def mount_images(app, images, agent, auth):
+class ImageEvent(ImageVersion):
+    event_id: str = Field(min_length=36, max_length=36)
+    decision: str
+    reason: str = Field(min_length=1, max_length=4000)
+    expected_event_hash: str | None = Field(default=None, min_length=64, max_length=64)
+
+
+def mount_images(app, images, agent, auth, knowledge):
+    @app.get('/api/knowledge/search', dependencies=[Depends(auth)])
+    def knowledge_search(q: str, scope: str = 'all', mode: str = 'keyword', limit: int = 20, event_id: str | None = None):
+        return knowledge.search(q, scope, mode, limit, event_id)
+
+    @app.get('/api/events/search', dependencies=[Depends(auth)])
+    def events(q: str):
+        return knowledge.events(q)
+
     @app.get('/api/images', dependencies=[Depends(auth)])
     def catalog():
         return images.list()
@@ -43,8 +58,12 @@ def mount_images(app, images, agent, auth):
 
     @app.get('/api/images/{mid}', dependencies=[Depends(auth)])
     def read(mid: str):
-        item = images.read(mid)
-        return images.summary(item) | {'record': item['record'], 'markdown': item['markdown']}
+        return knowledge.image_read(mid)
+
+    @app.post('/api/images/{mid}/event', dependencies=[Depends(auth)])
+    def event(mid: str, data: ImageEvent):
+        return knowledge.set_event(mid, data.event_id, data.decision, data.reason,
+                                   data.expected_hash, data.expected_event_hash)
 
     @app.get('/api/images/{mid}/preview', dependencies=[Depends(auth)])
     def preview(mid: str):

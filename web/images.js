@@ -16,11 +16,12 @@ async function loadImages(){
   $('#image-status').textContent='正在读取图库…';
   try{
     const q=$('#image-query').value.trim();
-    const data=q?{images:await api('/images/search?'+new URLSearchParams({q})),issues:[]}:await api('/images');
+    const scope=$('#image-scope').value||'image',mode=$('#image-mode').value||'keyword';
+    const data=q?{images:await api('/knowledge/search?'+new URLSearchParams({q,scope,mode})),issues:[]}:await api('/images');
     if(request!==imageRequest||state.view!=='images')return;
-    $('#image-status').textContent=`${data.images.length} 张${q?'匹配图片':''}。${data.issues.join('；')}`;
-    $('#image-results').innerHTML=data.images.map(imageCard).join('')||'<p class="empty">暂无图片。可导入图片，或更换关键词。</p>';
-    $$('#image-results [data-image]').forEach(b=>b.onclick=()=>openImage(b.dataset.image));
+    $('#image-status').textContent=`${data.images.length} ${q?'条结果':'张图片'}。${data.issues.join('；')}`;
+    $('#image-results').innerHTML=q?knowledgeResults(data.images):data.images.map(imageCard).join('')||'<p class="empty">暂无图片。可以先导入几张。</p>';
+    bindKnowledgeResults('#image-results');
   }catch(e){if(request===imageRequest)$('#image-status').textContent=e.message;}
 }
 $('#image-search').onsubmit=e=>{e.preventDefault();loadImages()};
@@ -52,10 +53,24 @@ async function openImage(id){
       <h3>画面描述</h3><p>${esc(v.observations||'尚无描述')}</p>
       <h3>图片文字</h3><pre>${esc(v.ocr||'暂无文字')}</pre>
       <h3>推测</h3><p>${esc(v.hypotheses||'暂无')}</p>
+      <h3>关联经历</h3><div>${(row.event_links||[]).map(e=>`<div class="image-event"><button class="quiet" data-image-event-note="${esc(e.id)}">${esc(e.title)}</button><span class="badge">${{confirmed:'已关联',excluded:'已排除',changed:'经历已修改'}[e.state]}</span><p>${esc(e.reason)}</p><button class="secondary" data-image-event-change="${esc(e.id)}">调整关联</button></div>`).join('')||'<p>还没有关联经历</p>'}</div>
+      <form id="image-event-search"><label>查找已有经历<input id="image-event-query" required maxlength="1000" placeholder="例如：香港旅行"></label><button class="secondary">查找经历</button></form><div id="image-event-results"></div>
       <form id="image-edit"><label>标题<input name="title" required maxlength="200" value="${esc(r.title)}"></label><label>用户说明<textarea name="user_notes" maxlength="16000" rows="4">${esc(r.user_notes)}</textarea></label><button class="primary">保存修改</button><p id="image-edit-status" role="status"></p></form>
       <div class="actions"><button id="image-retry" class="secondary" ${row.original_available?'':'disabled'}>重新排队识别</button></div>
       <details><summary>修订历史</summary>${r.history.map((h,i)=>`<p>${esc(h.at)} · ${esc(h.actor)} <button class="quiet" data-image-revision="${i}">恢复此修改前的版本</button></p>`).join('')||'<p>暂无修订</p>'}</details>
       <details><summary>完整 Markdown 与识别用量</summary><pre>${esc(row.markdown)}</pre></details>`);
+    let eventRequest=0;const detailVersion=markdownRequest;
+    $('#image-event-search').onsubmit=async e=>{
+      e.preventDefault();const request=++eventRequest;
+      try{
+        const events=await api('/events/search?'+new URLSearchParams({q:$('#image-event-query').value}));
+        if(request!==eventRequest||detailVersion!==markdownRequest||!$('#modal').open)return;
+        $('#image-event-results').innerHTML=events.map(event=>`<div class="image-event"><strong>${esc(event.title)}</strong><p>${esc(event.body)}</p><button class="secondary" data-pick-event="${esc(event.id)}">选择这段经历</button></div>`).join('')||'<p>没有找到。可先到「长期记忆」添加一条情景经历。</p>';
+        $$('#image-event-results [data-pick-event]').forEach(b=>b.onclick=()=>editImageEvent(row,events.find(event=>event.id===b.dataset.pickEvent)));
+      }catch(e){if(detailVersion===markdownRequest&&$('#modal').open)$('#image-event-results').textContent=e.message;}
+    };
+    $$('#modal-content [data-image-event-note]').forEach(b=>b.onclick=()=>openNote(b.dataset.imageEventNote));
+    $$('#modal-content [data-image-event-change]').forEach(b=>b.onclick=()=>editImageEvent(row,(row.event_links||[]).find(event=>event.id===b.dataset.imageEventChange)));
     $('#image-edit').onsubmit=async e=>{
       e.preventDefault();const button=e.target.querySelector('button');button.disabled=true;const version=markdownRequest;
       try{await api('/images/'+encodeURIComponent(id),{method:'PUT',body:{expected_hash:row.hash,...Object.fromEntries(new FormData(e.target))}});toast('图片资料已保存');if(version===markdownRequest&&$('#modal').open)await openImage(id);}
@@ -73,4 +88,22 @@ async function openImage(id){
       catch(e){toast(e.message);b.disabled=false;}
     });
   }catch(e){if(request===markdownRequest&&$('#modal').open)modal('无法读取图片',`<p role="alert">${esc(e.message)}</p>`);}
+}
+
+async function editImageEvent(image,event){
+  modal('关联经历','<p role="status">正在读取…</p>');const request=markdownRequest;
+  let current;
+  try{current=await api('/notes/'+encodeURIComponent(event.id));}
+  catch(e){current={id:event.id,title:event.title,hash:null,body:''};}
+  if(request!==markdownRequest||!$('#modal').open)return;
+  modal('关联经历',`<p><strong>${esc(image.title)}</strong> → <strong>${esc(current.title)}</strong></p><p>${esc(current.body)}</p><form id="image-event-edit"><label>关系<select name="decision"><option value="confirm">属于这段经历</option><option value="exclude">不属于这段经历</option></select></label><label>原因<textarea name="reason" required maxlength="4000" rows="3" placeholder="例如：这张是香港旅行期间拍的餐食照"></textarea></label><button class="primary">保存关联</button><p id="image-event-status" role="status"></p></form>`);
+  const version=markdownRequest;
+  $('#image-event-edit').onsubmit=async e=>{
+    e.preventDefault();const button=e.target.querySelector('button');button.disabled=true;
+    try{
+      await api('/images/'+encodeURIComponent(image.id)+'/event',{method:'POST',body:{
+        ...Object.fromEntries(new FormData(e.target)),event_id:current.id,expected_event_hash:current.hash,expected_hash:image.hash}});
+      if(version===markdownRequest&&$('#modal').open)await openImage(image.id);
+    }catch(e){if(version===markdownRequest&&$('#modal').open){$('#image-event-status').textContent=e.message;button.disabled=false;}}
+  };
 }

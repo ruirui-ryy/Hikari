@@ -23,8 +23,9 @@ ENTRY = dict(type='object', properties={k: STR for k in
                          required=['type', 'target', 'reason'], additionalProperties=False))},
              required=['key', 'title', 'body', 'quote', 'type', 'nature', 'relations'], additionalProperties=False)
 MEMORY_TOOLS = [
-    spec('memory_read', '按需查记忆。搜索必须 query+mode，只返回候选；读正文只传 id，可沿关联补读。',
+    spec('memory_read', '统一查询记忆和图片。搜索传 query+mode，scope 选 memory/image/all；event_id 可指定经历查照片。读正文传 id，图片须加 scope=image。',
          dict(query=STR, mode=dict(type='string', enum=['keyword', 'semantic', 'hybrid']), id=STR,
+              scope=dict(type='string', enum=['memory', 'image', 'all']), event_id=STR,
               limit=dict(type='integer', minimum=1, maximum=20)), []),
     spec('memory_add', '仅在用户明确要求记住或纠正时当场写入。quote 为本轮用户连续原话，来源由程序生成。关联旧 UUID 前须 memory_read 正文及其 supports 推测。重试沿用 request_key 和原条目。',
          dict(request_key=STR, entries=dict(type='array', items=ENTRY, minItems=1, maxItems=12)), ['request_key', 'entries'])]
@@ -37,6 +38,9 @@ type 只能为 episodic（经历）、semantic（陈述/决定）、procedural�
 引用记忆只用正文读取返回的 [[memory:证据ID]]。记忆来源摘录是历史保存，不等于本轮读过原件；引用原件必须另走资料 read 并核验版本。
 memory_add 的 ids 只是写入身份，不是证据ID。确认已写入可以不加引用；如需引用新记录，必须再 memory_read 其 UUID 并原样使用返回的 citation，禁止把 UUID、operation 或聊天 message_id 填进引用标记。
 history 返回的旧回答及其依据链接只是历史记录，不算本轮已读记忆。转述时明确说明来自历史回答，不复制旧依据链接；需要作为本轮记忆依据时，重新 memory_read 正文并使用这次返回的 citation。
+找照片时 memory_read 的 scope 选 image 或 all；候选 kind 区分 memory/image，group=confirmed 是对应经历已确认的照片，possible 是其他线索。
+找“我某次旅行的照片”，先查读对应 episodic 记忆，再带 event_id 搜图片，这样会过滤用户明确排除的照片。画面没有地标的餐食照也能通过经历找到。
+读取图片资料用 memory_read(id=图片ID,scope=image)，返回的是本地识图文字和用户说明。引用图片使用返回的 [[image:证据ID]]，会生成可打开照片的链接。图片正文不会自动创建经历；关联操作由用户在图片页完成。
 '''
 
 
@@ -44,10 +48,13 @@ class ChatMemory:
     def __init__(self, memory, db):
         self.memory, self.db = memory, db
         self.retrieval = NoteRetrieval(memory.notes)
+        self.knowledge = None
         db.execute('CREATE TABLE IF NOT EXISTS memory_read_evidence '
                    '(id TEXT PRIMARY KEY, task TEXT, note TEXT, hash TEXT, snapshot TEXT)')
         db.execute('CREATE TABLE IF NOT EXISTS chat_model_usage '
                    '(id TEXT PRIMARY KEY, task TEXT, model TEXT, usage TEXT, outcome TEXT)')
+        db.execute('CREATE TABLE IF NOT EXISTS image_read_evidence '
+                   '(id TEXT PRIMARY KEY, task TEXT, image TEXT, hash TEXT, snapshot TEXT)')
 
     def start_usage(self, tid, model):
         eid = uid()
@@ -63,9 +70,25 @@ class ChatMemory:
     def dispatch(self, tid, name, args):
         if name == 'memory_read':
             if 'id' in args:
-                if set(args) != {'id'}:
-                    raise ValueError('按 UUID 读取只传 id')
-                row = self.retrieval.read(args['id'])
+                if set(args) - {'id', 'scope'} or args.get('scope', 'memory') not in {'memory', 'image'}:
+                    raise ValueError('读取时传 id，scope 选 memory 或 image')
+                if args.get('scope') == 'image':
+                    if not self.knowledge:
+                        raise ValueError('图片库尚未接入')
+                    row = self.knowledge.image_read(args['id'])
+                    from .images import markdown_body
+                    # Send current text and provenance, not the revision archive or media bytes.
+                    row['record'] = {k: row['record'][k] for k in
+                                     ['title', 'sha256', 'capture', 'vision', 'user_notes', 'events', 'exclusions']}
+                    row['markdown'] = markdown_body(row['markdown']).lstrip()
+                    eid = uid()
+                    self.db.execute('INSERT INTO image_read_evidence VALUES(?,?,?,?,?)',
+                                    (eid, tid, row['id'], row['hash'], json.dumps(row, ensure_ascii=False)))
+                    return row | dict(citation=f'[[image:{eid}]]')
+                row = self.knowledge.memory_read(args['id']) if self.knowledge else self.retrieval.read(args['id'])
+                if 'linked_images' in row:
+                    row['linked_images'] = [{k: h[k] for k in ['id', 'title', 'group', 'reason']}
+                                            for h in row['linked_images'][:20]]
                 if not row['status']['available']:
                     raise ValueError('记忆异常，暂不可提供给 AI')
                 eid = uid()
@@ -74,6 +97,13 @@ class ChatMemory:
                 return row | dict(citation=f'[[memory:{eid}]]')
             if not {'query', 'mode'} <= set(args):
                 raise ValueError('搜索须明确 query 和 mode')
+            if 'scope' in args or 'event_id' in args:
+                if not self.knowledge:
+                    raise ValueError('统一检索尚未接入')
+                hits = self.knowledge.search(args['query'], args.get('scope', 'all'), args['mode'],
+                                             args.get('limit', 5), args.get('event_id'))
+                return [{k: h[k] for k in ['id', 'title', 'kind', 'group', 'score', 'status', 'reason', 'event_links'] if k in h}
+                        for h in hits]
             return self.retrieval.search(args['query'], args['mode'], args.get('limit', 5))
         task = self.db.one('SELECT * FROM tasks WHERE id=?', (tid,))
         message = self.db.one("SELECT * FROM messages WHERE task=? AND role='user' ORDER BY created,id LIMIT 1", (tid,))
@@ -114,6 +144,13 @@ class ChatMemory:
         return result | dict(notice='写入完成。ids 仅为记忆 UUID，不是引用证据ID；可直接确认已写入。若需引用，先 memory_read UUID 并原样使用其 citation。')
 
     def finalize(self, text, tid):
+        def image_replace(match):
+            eid = match.group(1)
+            row = self.db.one('SELECT id FROM image_read_evidence WHERE id=? AND task=?', (eid, tid))
+            if not row:
+                raise ValueError('请先读取本轮图片资料')
+            return f'[查看照片](/api/sources/{eid})'
+        text = re.sub(r'\[\[image:([^\]]+)\]\]', image_replace, text)
         def replace(match):
             eid = match.group(1)
             row = self.db.one('SELECT * FROM memory_read_evidence WHERE id=? AND task=?', (eid, tid))

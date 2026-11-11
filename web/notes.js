@@ -14,11 +14,12 @@ $('#note-search').onsubmit=async e=>{
   $('#note-search-status').textContent='正在检索…';$('#note-results').innerHTML='';
   const mode=$('#note-mode').value;
   try{
-    const hits=await api('/notes/search?'+new URLSearchParams({q:$('#note-query').value,mode,limit:5}));
+    const scope=$('#note-scope').value||'memory';
+    const hits=await api('/knowledge/search?'+new URLSearchParams({q:$('#note-query').value,scope,mode,limit:20}));
     if(request!==noteRequest)return;
-    $('#note-search-status').textContent=`${{keyword:'关键词',semantic:'本地语义',hybrid:'混合'}[mode]} · ${hits.length} 条候选。${mode==='keyword'?'':'语义相近可能与问题无关，请读正文判断。'}`;
-    $('#note-results').innerHTML=hits.map(h=>`<article class="memory-card"><h3><button class="quiet" data-note="${esc(h.id)}">${esc(h.title)}</button></h3><p>${esc(noteStatus(h.status))}</p><small>${esc(h.id)}</small></article>`).join('')||'<p class="empty">没有可用命中。可改写查询，或按 UUID 查看异常记录。</p>';
-    $$('#note-results [data-note]').forEach(b=>b.onclick=()=>openNote(b.dataset.note));
+    $('#note-search-status').textContent=`${hits.length} 条结果`;
+    $('#note-results').innerHTML=knowledgeResults(hits);
+    bindKnowledgeResults('#note-results');
   }catch(error){if(request===noteRequest)$('#note-search-status').textContent=error.message;}
 };
 $('#note-open').onsubmit=e=>{e.preventDefault();openNote($('#note-id').value.trim())};
@@ -37,6 +38,10 @@ async function openNote(id){
       $('#modal-content').append(actions);
     }
     $('#modal').classList.add('markdown-reader');
+    if(row.linked_images?.length){
+      const gallery=document.createElement('section');gallery.innerHTML='<h3>这段经历的照片</h3>'+knowledgeResults(row.linked_images);
+      $('#modal-content').append(gallery);bindKnowledgeResults('#modal-content');
+    }
     $$('#modal-content [data-related-note]').forEach(b=>b.onclick=()=>openNote(b.dataset.relatedNote));
   }catch(error){if(request===markdownRequest&&$('#modal').open)modal('无法读取记忆',`<p role="alert">${esc(error.message)}</p>`)}
 }

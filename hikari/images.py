@@ -141,6 +141,19 @@ class ImageLibrary:
             raise ValueError('用户说明无效')
         if not isinstance(row.get('events'), list) or not isinstance(row.get('exclusions'), list):
             raise ValueError('图片事件关系无效')
+        for field in ['events', 'exclusions']:
+            targets = set()
+            for edge in row[field]:
+                if (not isinstance(edge, dict) or not isinstance(edge.get('target'), str)
+                        or str(UUID(edge['target'])) != edge['target'] or edge['target'] in targets
+                        or not isinstance(edge.get('reason'), str) or not edge['reason'].strip()
+                        or not isinstance(edge.get('at'), str) or edge.get('actor') != 'user'):
+                    raise ValueError('图片经历关系格式无效')
+                if field == 'events' and not re.fullmatch('[a-f0-9]{64}', edge.get('event_hash', '')):
+                    raise ValueError('图片经历版本无效')
+                targets.add(edge['target'])
+        if {e['target'] for e in row['events']} & {e['target'] for e in row['exclusions']}:
+            raise ValueError('同一经历不能同时关联与排除')
         for field in ['observations', 'ocr', 'hypotheses']:
             if not isinstance(row['vision'].get(field, ''), str):
                 raise ValueError('图片识别字段无效')
@@ -332,6 +345,9 @@ class ImageLibrary:
             if not 0 <= revision < len(history):
                 raise ValueError('历史版本不存在')
             record = copy.deepcopy(history[revision]['before'])
+            # Restoring captions must not silently undo a later event exclusion.
+            record['events'] = copy.deepcopy(old['record']['events'])
+            record['exclusions'] = copy.deepcopy(old['record']['exclusions'])
             record['history'] = history
             self.save(old, record, 'user_restore')
             return {'id': mid}

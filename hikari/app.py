@@ -29,6 +29,7 @@ from .mail import Mail
 from .mail_api import mount_mail, sync_loop
 from .images import ImageLibrary
 from .image_api import mount_images
+from .knowledge import Knowledge
 
 
 class Login(BaseModel):
@@ -84,6 +85,9 @@ def create_app(home=None, model=None, background=True):
     agent = Agent(cfg, db, library, memory, model)
     images = ImageLibrary(cfg)
     agent.images = images
+    knowledge = Knowledge(memory.notes, images, retrieval)
+    agent.chat_memory.knowledge = knowledge
+    agent.chat_memory.retrieval = retrieval
     mail = Mail(cfg, db)
     agent.mail = mail
     if (cfg.home / 'email-secret.dpapi').exists():
@@ -136,6 +140,7 @@ def create_app(home=None, model=None, background=True):
     app.state.mail = mail
     app.state.note_retrieval = retrieval
     app.state.images = images
+    app.state.knowledge = knowledge
 
     @app.middleware('http')
     async def headers_and_origin(request: Request, call_next):
@@ -169,7 +174,7 @@ def create_app(home=None, model=None, background=True):
             raise HTTPException(401, '请登录')
 
     mount_mail(app, mail, agent, auth)
-    mount_images(app, images, agent, auth)
+    mount_images(app, images, agent, auth, knowledge)
 
     @app.get('/api/health')
     def health():
@@ -409,6 +414,20 @@ def create_app(home=None, model=None, background=True):
     def source(eid: str):
         row = db.one('SELECT * FROM evidence WHERE id=?', (eid,))
         if not row:
+            photo = db.one('SELECT * FROM image_read_evidence WHERE id=?', (eid,))
+            if photo:
+                snapshot = json.loads(photo['snapshot'])
+                unchanged, image_available = False, False
+                try:
+                    current = knowledge.image_read(photo['image'])
+                    unchanged = current['hash'] == photo['hash']
+                    image_available = (current['original_available'] and
+                                       current['record']['sha256'] == snapshot['record']['sha256'])
+                except ValueError:
+                    pass
+                return dict(kind='image', id=eid, snapshot=snapshot, current=unchanged,
+                            image_available=image_available, version=photo['hash'],
+                            path=snapshot['title'], text=snapshot['markdown'])
             saved = db.one('SELECT * FROM memory_read_evidence WHERE id=?', (eid,))
             if not saved:
                 raise HTTPException(404, '来源不存在')
@@ -424,6 +443,17 @@ def create_app(home=None, model=None, background=True):
         row['current'] = valid
         return row
 
+    @app.get('/api/sources/{eid}/image', dependencies=[Depends(auth)])
+    def source_image(eid: str):
+        saved = db.one('SELECT * FROM image_read_evidence WHERE id=?', (eid,))
+        if not saved:
+            raise HTTPException(404, '图片记录不存在')
+        snapshot = json.loads(saved['snapshot'])
+        current = images.read(saved['image'])
+        if current['record']['sha256'] != snapshot['record']['sha256']:
+            raise HTTPException(409, '图片已更换')
+        return FileResponse(images.preview(saved['image']), media_type='image/jpeg')
+
     @app.get('/api/notes/search', dependencies=[Depends(auth)])
     def search_notes(q: str, mode: str, limit: int = 5):
         return retrieval.search(q, mode, limit)
@@ -434,7 +464,7 @@ def create_app(home=None, model=None, background=True):
 
     @app.get('/api/notes/{mid}', dependencies=[Depends(auth)])
     def read_note(mid: str):
-        return retrieval.read(mid)
+        return knowledge.memory_read(mid)
 
     @app.get('/api/memories', dependencies=[Depends(auth)])
     def memories():

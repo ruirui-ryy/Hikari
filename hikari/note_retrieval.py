@@ -6,6 +6,7 @@ import math
 import sqlite3
 import threading
 from collections import Counter
+from contextlib import closing
 
 from .core import ROOT, digest
 from .library import tokens
@@ -89,7 +90,7 @@ class NoteRetrieval:
     def _semantic(self, query, rows):
         self.embedder.load()
         self.cache.parent.mkdir(parents=True, exist_ok=True)
-        with sqlite3.connect(self.cache) as db:
+        with closing(sqlite3.connect(self.cache)) as db, db:
             db.execute('CREATE TABLE IF NOT EXISTS vectors(id TEXT PRIMARY KEY, hash TEXT, version TEXT, data TEXT)')
             cached = {r[0]: r[1:] for r in db.execute('SELECT * FROM vectors')}
             vectors = {}

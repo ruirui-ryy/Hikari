@@ -66,3 +66,30 @@ test('a late gallery search does not replace results after leaving the view',asy
   const pending=h.context.loadImages();h.context.state.view='chat';resolve([image()]);await pending;
   assert.equal(h.context.$('#image-results').innerHTML,'keep');
 });
+
+test('event search response cannot replace a newly opened reader',async()=>{
+  let resolve;const h=harness(async path=>path.startsWith('/events/')?new Promise(done=>resolve=done):image());
+  await h.context.openImage('image-id');
+  h.context.$('#image-event-query').value='香港';
+  h.context.$('#image-event-results').innerHTML='keep';
+  const pending=h.context.$('#image-event-search').onsubmit({preventDefault(){}});
+  h.context.modal('another','another');
+  resolve([{id:'trip',title:'old trip',body:'old'}]);await pending;
+  assert.equal(h.context.$('#image-event-results').innerHTML,'keep');
+});
+
+test('event write preserves selected versions and conflict reason text',async()=>{
+  const calls=[];const h=harness(async(path,options)=>{
+    calls.push({path,options});
+    if(!options)return {id:'trip',title:'香港旅行',hash:'event-hash',body:'trip'};
+    throw Error('version conflict');
+  });
+  await h.context.editImageEvent({id:'photo',title:'meal',hash:'image-hash'},{id:'trip',title:'trip'});
+  const button={},form={fields:{decision:'exclude',reason:'朋友发来的'},querySelector:()=>button};
+  await h.context.$('#image-event-edit').onsubmit({preventDefault(){},target:form});
+  assert.equal(calls[1].options.body.expected_hash,'image-hash');
+  assert.equal(calls[1].options.body.expected_event_hash,'event-hash');
+  assert.equal(calls[1].options.body.decision,'exclude');
+  assert.match(h.context.$('#image-event-status').textContent,/conflict/);
+  assert.equal(form.fields.reason,'朋友发来的');
+});

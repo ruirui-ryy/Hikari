@@ -7,6 +7,7 @@ const code=source.slice(source.indexOf('async function openSource('),source.inde
 function reader(api){
   const views=[],dialog={open:true};
   const context={api,markdownRequest:0,$:()=>dialog,
+    imageCapture:()=>'<p>2025-05-01 12:00:00</p>',
     esc:v=>String(v).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;'),
     modal(title,body){context.markdownRequest++;views.push({title,body});dialog.open=true}};
   vm.createContext(context);vm.runInContext(code,context);
@@ -21,6 +22,20 @@ test('memory source displays the actual read snapshot, UUID, version and histori
     assert.match(body,/历史保存/);assert.match(body,/&lt;script&gt;/);
     assert(!body.includes('<script>'));
     assert.match(body,current?/与当前文件一致/:/当前文件已变化/);
+  }
+});
+
+test('image source opens the read photo and keeps the saved description after edits',async()=>{
+  for(const available of [true,false]){
+    const h=reader(async()=>({kind:'image',path:'餐食',current:false,image_available:available,
+      snapshot:{record:{capture:{},user_notes:'朋友发来的',vision:{observations:'<script>sea</script>',ocr:'字',hypotheses:'疑似海边'}}}}));
+    await h.context.openSource('image-evidence');
+    const body=h.views.at(-1).body;
+    assert(body.includes('朋友发来的')&&body.includes('疑似海边'));
+    assert(body.includes('回答时读取的内容'));
+    assert(!body.includes('<script>'));
+    if(available)assert(body.includes('/api/sources/image-evidence/image'));
+    else assert(!body.includes('<img'));
   }
 });
 test('a late source fetch cannot reopen a closed dialog or replace another view',async()=>{
