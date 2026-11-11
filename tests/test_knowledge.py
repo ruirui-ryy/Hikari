@@ -137,6 +137,23 @@ def test_memory_and_image_vectors_are_separate_and_rebuildable(service):
     assert k.search('晚上', 'image', 'semantic')[0]['id'] == iid
 
 
+def test_unrelated_semantic_results_are_empty_for_images_memories_and_all(service, monkeypatch):
+    app, client = service
+    memory(app, '虚构旅行', type='semantic')
+    iid = image(app)
+    k = app.state.knowledge
+    for retrieval in [k.memory, k.image_index]:
+        monkeypatch.setattr(retrieval, '_semantic', lambda query, rows: {r['meta']['id']: 0.2 for r in rows})
+    for scope in ['image', 'memory', 'all']:
+        for mode in ['semantic', 'hybrid']:
+            response = client.get('/api/knowledge/search', params=dict(q='宇宙飞船', scope=scope, mode=mode))
+            assert response.status_code == 200 and response.json() == []
+    event = memory(app, '香港旅行', '虚构：香港旅行期间拍摄。')
+    link(app, iid, event)
+    hits = k.search('香港旅行', 'image', 'semantic')
+    assert len(hits) == 1 and hits[0]['id'] == iid and hits[0]['group'] == 'confirmed'
+
+
 def test_chat_search_read_image_snapshot_and_history_link_authorization(service):
     app, client = service
     mid, iid = memory(app), image(app)

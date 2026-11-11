@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 from hikari.app import create_app
 from hikari.core import password_hash
 from hikari.note_format import create, parse
-from hikari.note_retrieval import NoteRetrieval
+from hikari.note_retrieval import NoteRetrieval, SEMANTIC_MIN_SCORE
 
 
 class FakeEmbedding:
@@ -111,3 +111,19 @@ def test_long_body_last_chunk_is_encoded(service):
     mid = add(r, '长记录', '晚上'*400 + '早上学习')
     assert r.search('早上', 'semantic')[0]['id'] == mid
     assert r.embedder.calls > 1
+
+
+def test_semantic_filters_before_limit_and_hybrid_does_not_fill_with_weak_neighbours(service, monkeypatch):
+    r, _ = service
+    ids = [add(r, '候选' + str(i), '无关键词的内容') for i in range(7)]
+    values = [0.91, SEMANTIC_MIN_SCORE, SEMANTIC_MIN_SCORE-0.001, 0.01, -0.1, float('nan'), float('inf')]
+    monkeypatch.setattr(r, '_semantic', lambda query, rows: dict(zip(ids, values)))
+    for mode in ['semantic', 'hybrid']:
+        assert [h['id'] for h in r.search('nebula', mode, 20)] == ids[:2]
+        assert r.search('nebula', mode, 1)[0]['id'] == ids[0]
+    monkeypatch.setattr(r, '_semantic', lambda query, rows: {mid: 0.2 for mid in ids})
+    assert r.search('nebula', 'semantic') == []
+    assert r.search('nebula', 'hybrid') == []
+    # A real lexical match still qualifies in hybrid, even if its embedding score is low.
+    lexical = add(r, '潜水行程', '用户记录的活动')
+    assert [h['id'] for h in r.search('潜水', 'hybrid', 20)] == [lexical]

@@ -15,6 +15,8 @@ MODEL = 'BAAI/bge-small-zh-v1.5'
 MODEL_REVISION = '46fbe35fd4374a00fee7de77dfddaeb6dd6a2c59'
 MODEL_DIR = ROOT / 'local' / 'embedding' / 'bge-small-zh-v1.5'
 PIPELINE = 'title80-body300-overlap60-v1'
+# Cosine floor checked against generated Chinese photo descriptions with the local model.
+SEMANTIC_MIN_SCORE = 0.42
 
 
 def status(row):
@@ -123,6 +125,8 @@ class NoteRetrieval:
                 return []
             keyword = self._keyword(query, rows) if mode != 'semantic' else {}
             semantic = self._semantic(query, rows) if mode != 'keyword' else {}
+            semantic = {mid: score for mid, score in semantic.items()
+                        if math.isfinite(score) and score >= SEMANTIC_MIN_SCORE}
             def ranked(scores):
                 return sorted(scores, key=lambda mid: (-scores[mid], mid))
             if mode == 'hybrid':
