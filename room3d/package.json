@@ -1,0 +1,11 @@
+{
+  "name": "room3d",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "description": "浏览器 3D 房间：原生 ES modules + 本地 vendor 的 Three.js",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test tests/"
+  }
+}

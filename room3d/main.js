@@ -13,6 +13,8 @@
 
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { buildFurniture } from './furniture/index.js';
+import { mergeByMaterial } from './furniture/lib.js';
 
 /* ---------------- 1. 图纸常量 ---------------- */
 
@@ -119,7 +121,23 @@ const el = {
   error: document.getElementById('error-banner'),
   fps: document.getElementById('stat-fps'),
   draw: document.getElementById('stat-draw'),
+  quality: document.getElementById('stat-quality'),
 };
+
+/**
+ * 低画质判定：核数少、内存小、或者「触屏且短边很小的手机」。
+ * `?quality=low|high` 可以强制覆盖，方便对比与录制。
+ */
+function detectLowQuality() {
+  const forced = new URLSearchParams(location.search).get('quality');
+  if (forced === 'low') return true;
+  if (forced === 'high') return false;
+  const cores = navigator.hardwareConcurrency || 4;
+  const mem = navigator.deviceMemory || 8;
+  const touch = (navigator.maxTouchPoints || 0) > 0;
+  const shortSide = Math.min(screen.width, screen.height);
+  return cores <= 4 || mem <= 4 || (touch && shortSide < 500);
+}
 
 function showError(text) {
   if (!el.error) return;
@@ -395,8 +413,8 @@ function buildCharacter(scene) {
   ring.name = 'char:ring';
   g.add(ring);
 
-  // 卧室中央
-  g.position.set((3.30 + 6.64) / 2 + O, 0, (2.70 + 5.64) / 2 + O);
+  // 卧室西侧、靠门的位置，避开床和衣柜
+  g.position.set(4.00, 0, 5.30);
   scene.add(g);
   return g;
 }
@@ -473,16 +491,46 @@ function boot() {
   fillHall.name = 'light:hall';
   scene.add(fillHall);
 
+  /* ── 画质 ── */
+  let low = detectLowQuality();
+  const applyQuality = (isLow, recompile = false) => {
+    low = isLow;
+    renderer.shadowMap.enabled = !isLow;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isLow ? 1 : 2));
+    sun.castShadow = !isLow;
+    fillLiving.intensity = isLow ? 1.9 : 2.4;
+    if (el.quality) el.quality.textContent = isLow ? '低画质' : '高画质';
+    if (recompile) {
+      scene.traverse((o) => {
+        if (o.isMesh && o.material) o.material.needsUpdate = true;
+      });
+    }
+  };
+
   /* ── 世界 ── */
   buildSky(scene);
   buildFloors(scene);
+  mergeByMaterial(scene.getObjectByName('floors'));
+
   const exteriors = [];
+  const interiorWalls = new THREE.Group();
+  interiorWalls.name = 'walls:interior';
   for (const spec of WALLS) {
-    const g = buildWall(scene, spec);
-    if (spec.out) exteriors.push({ group: g, axis: spec.out.axis, dir: spec.out.dir, at: spec.at });
+    if (spec.out) {
+      const g = buildWall(scene, spec);
+      mergeByMaterial(g);
+      exteriors.push({ group: g, axis: spec.out.axis, dir: spec.out.dir, at: spec.at });
+    } else {
+      buildWall(interiorWalls, spec);
+    }
   }
+  scene.add(interiorWalls);
+  mergeByMaterial(interiorWalls);
+
+  const furniture = buildFurniture(scene, { low });
   buildLabels(scene);
   buildCharacter(scene);
+  applyQuality(low);
 
   // 相机绕到哪一侧，就把那一侧的外墙收起来。不这么做的话，
   // 近处 2.75m 高的墙会把这个房间的地面完全挡住（房间进深只有 2.3~3.3m）。
@@ -558,6 +606,7 @@ function boot() {
       labelsOn = !labelsOn;
       if (labels) labels.visible = labelsOn;
     }
+    if (k === 'q') applyQuality(!low, true);
   });
 
   controls.addEventListener('start', () => { atHome = false; });
@@ -568,7 +617,7 @@ function boot() {
     const h = window.innerHeight || 1;
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, low ? 1 : 2));
     renderer.setSize(w, h, false);
     if (atHome) applyHome();
   };
@@ -615,6 +664,8 @@ function boot() {
     THREE,
     scene, camera, renderer, controls,
     rooms: ROOMS,
+    furniture,
+    quality: () => (low ? 'low' : 'high'),
     stats: () => ({
       drawCalls: renderer.info.render.calls,
       triangles: renderer.info.render.triangles,

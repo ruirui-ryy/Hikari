@@ -107,6 +107,14 @@ body {
 
 #stat-card b { color: var(--ink); font-weight: 600; }
 .sep { opacity: 0.5; margin: 0 6px; }
+#stat-quality {
+  color: var(--brass, #e8c48a);
+  border: 1px solid rgba(232, 196, 138, 0.35);
+  border-radius: 999px;
+  padding: 2px 7px;
+  font-size: 10px;
+  letter-spacing: 0.04em;
+}
 
 #hint-card {
   grid-column: 1;

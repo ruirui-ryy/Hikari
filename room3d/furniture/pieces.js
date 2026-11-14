@@ -1,0 +1,429 @@
+/* ============================================================
+   每件家具的建模函数
+   ------------------------------------------------------------
+   约定（必须遵守，否则 AABB 会和 layout.js 对不上）：
+     · 一律按「背面朝 -z（北）」建模，靠 index.js 旋转到实际朝向；
+     · 局部原点在 footprint 中心、y=0 是家具底面；
+     · L.w / L.d 已经是旋转后的局部尺寸，直接用；
+     · 不许超出 L.w × L.d，高度不许超过 L.h。
+   ============================================================ */
+
+import { MAT, bx, cy, sp, ring, torus } from './lib.js';
+
+const BOOKS = [MAT.bookA, MAT.bookB, MAT.bookC, MAT.bookD, MAT.bookE];
+
+/* ---------------- 客厅 ---------------- */
+
+function sofa(g, p, L, low) {
+  const { w, d, h } = L;
+  // 金脚
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      bx(g, 0.05, 0.09, 0.05, MAT.brass, sx * (w / 2 - 0.06), 0, sz * (d / 2 - 0.07));
+    }
+  }
+  bx(g, w, 0.20, d - 0.06, MAT.cream, 0, 0.09, 0);                       // 座框
+  bx(g, w, h - 0.34, 0.16, MAT.cream, 0, 0.29, -(d / 2 - 0.08));         // 靠背
+  for (const s of [-1, 1]) {                                            // 扶手
+    bx(g, 0.10, 0.26, d - 0.16, MAT.cream, s * (w / 2 - 0.05), 0.29, 0.02);
+  }
+  // 坐垫两段
+  const cw = w - 0.24;
+  const cd = (d - 0.22) / 2 - 0.02;
+  for (const s of [-1, 1]) {
+    bx(g, cw, 0.13, cd, MAT.cream2, 0, 0.29, s * (cd / 2 + 0.03));
+  }
+  // 靠垫（低画质省掉）
+  if (!low) {
+    for (const s of [-1, 1]) {
+      const q = bx(g, 0.12, 0.30, 0.30, MAT.rose, s * 0.20, 0.36, -(d / 2 - 0.22));
+      q.rotation.z = s * 0.24;
+    }
+  }
+  // 靠背顶沿金线
+  bx(g, w - 0.02, 0.012, 0.02, MAT.brass, 0, 0.29 + (h - 0.34), -(d / 2 - 0.02));
+}
+
+function coffee(g, p, L, low) {
+  const { w, d, h } = L;
+  bx(g, w, 0.05, d, MAT.wood, 0, h - 0.05, 0);                 // 台面
+  bx(g, w - 0.10, 0.025, d - 0.14, MAT.woodPale, 0, 0.13, 0);  // 下层板
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      bx(g, 0.045, h - 0.05, 0.045, MAT.brass, sx * (w / 2 - 0.05), 0, sz * (d / 2 - 0.06));
+    }
+  }
+  bx(g, 0.012, 0.012, d - 0.02, MAT.brass, -(w / 2 - 0.006), h - 0.04, 0);  // 侧饰条
+  if (low) return;
+  bx(g, 0.26, 0.012, 0.18, MAT.brass, 0, h, 0);                 // 托盘
+  cy(g, 0.038, 0.032, 0.07, MAT.ceramic, -0.05, h + 0.012, -0.02, 12);  // 茶杯
+  cy(g, 0.036, 0.05, 0.09, MAT.ceramic, 0.07, h + 0.012, 0.03, 12);     // 小花瓶
+  sp(g, 0.045, MAT.rose, 0.07, h + 0.15, 0.03, 8);
+  for (let i = 0; i < 3; i++) {                                 // 下层书
+    bx(g, 0.20, 0.03, 0.14, BOOKS[(i + 1) % BOOKS.length], -0.12 + i * 0.02, 0.155 + i * 0.03, 0.10);
+  }
+}
+
+function tvUnit(g, p, L) {
+  const { w, d, h } = L;
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      bx(g, 0.04, 0.05, 0.04, MAT.dark, sx * (w / 2 - 0.05), 0, sz * (d / 2 - 0.05));
+    }
+  }
+  bx(g, w, h - 0.09, d - 0.06, MAT.wood, 0, 0.05, 0);            // 柜体
+  bx(g, w, 0.04, d, MAT.woodPale, 0, h - 0.04, 0);               // 台面
+  for (const s of [-1, 1]) {
+    bx(g, w / 2 - 0.04, h - 0.20, 0.02, MAT.cream, s * (w / 4), 0.10, d / 2 - 0.02);
+    bx(g, 0.02, 0.10, 0.02, MAT.brass, s * 0.05, 0.24, d / 2 - 0.008);
+  }
+  bx(g, w - 0.01, 0.012, 0.012, MAT.brass, 0, h - 0.01, d / 2 - 0.006);
+}
+
+function tv(g, p, L) {
+  const { w, h } = L;
+  bx(g, 0.30, 0.02, 0.16, MAT.dark, 0, 0, 0.01);                 // 底座
+  bx(g, 0.05, 0.05, 0.05, MAT.dark, 0, 0.02, 0);                  // 立柱
+  bx(g, w, h - 0.04, 0.045, MAT.screen, 0, 0.03, 0.02);           // 屏
+  bx(g, w + 0.015, 0.02, 0.05, MAT.brass, 0, h - 0.01, 0.02);     // 上沿
+  for (const s of [-1, 1]) {
+    bx(g, 0.02, h - 0.04, 0.05, MAT.brass, s * (w / 2), 0.03, 0.02);
+  }
+}
+
+function rug(g, p, L) {
+  const { w, d } = L;
+  const rad = Math.min(w, d) / 2;
+  cy(g, rad, rad, 0.02, MAT.cream, 0, 0, 0, 48);
+  ring(g, rad - 0.16, rad - 0.10, MAT.rose, 0, 0.021, 0, 48);
+  ring(g, rad - 0.34, rad - 0.33, MAT.brass, 0, 0.022, 0, 48);
+  for (let i = 0; i < 8; i++) {                                  // 八芒星
+    const a = (i / 8) * Math.PI * 2;
+    const len = rad * 0.86;
+    const arm = bx(g, len, 0.006, 0.055 * (rad / 1.05), MAT.brass, 0, 0.018, 0);
+    arm.rotation.y = a;
+    arm.position.set(Math.cos(a) * len * 0.5, 0.021, -Math.sin(a) * len * 0.5);
+  }
+  cy(g, 0.10, 0.10, 0.01, MAT.brass, 0, 0.022, 0, 20);
+  sp(g, 0.05, MAT.rose, 0, 0.032, 0, 10);
+}
+
+function shelf(g, p, L, low) {
+  const { w, d, h } = L;
+  bx(g, w - 0.06, 0.04, d - 0.02, MAT.woodDark, 0, 0, 0);        // 底座
+  for (const s of [-1, 1]) {
+    bx(g, 0.03, h - 0.06, d, MAT.wood, s * (w / 2 - 0.015), 0.03, 0);
+  }
+  bx(g, w, 0.04, d, MAT.wood, 0, h - 0.04, 0);                   // 顶板
+  bx(g, w - 0.06, h - 0.10, 0.02, MAT.woodDark, 0, 0.04, -(d / 2 - 0.01));
+  const shelves = [0.50, 0.96, 1.42];
+  for (const y of shelves) {
+    bx(g, w - 0.06, 0.025, d - 0.04, MAT.woodPale, 0, y, 0.005);
+    bx(g, w - 0.06, 0.012, 0.012, MAT.brass, 0, y + 0.025, d / 2 - 0.02);
+  }
+  if (low) {
+    // 低画质不排单本书，用一整块书脊代替：远看还是满的，但不占几何
+    shelves.forEach((y, row) => {
+      bx(g, w / 2 - 0.06, 0.21, 0.16, BOOKS[(row * 2 + 1) % BOOKS.length], -w / 8, y + 0.025, 0.01);
+      bx(g, 0.22, 0.19, 0.15, BOOKS[(row + 2) % BOOKS.length], w / 2 - 0.20, y + 0.025, 0.01);
+    });
+    return;
+  }
+  // 书：每层一排，宽窄颜色都错开
+  shelves.forEach((y, row) => {
+    let x = -(w / 2 - 0.10);
+    let i = row * 3;
+    while (x < w / 2 - 0.12) {
+      const bw = 0.030 + ((i * 7) % 5) * 0.008;
+      const bh = 0.19 + ((i * 5) % 4) * 0.018;
+      bx(g, bw, bh, 0.17, BOOKS[i % BOOKS.length], x + bw / 2, y + 0.025, 0.01);
+      x += bw + 0.004;
+      i++;
+    }
+  });
+  sp(g, 0.065, MAT.brass, w / 2 - 0.22, 1.90, 0, 12);            // 顶上的小球摆件
+}
+
+function plant(g, p, L) {
+  const { h } = L;
+  const potH = Math.min(0.26, h * 0.24);
+  cy(g, 0.145, 0.115, potH, MAT.ceramic, 0, 0, 0, 16);
+  cy(g, 0.138, 0.138, 0.02, MAT.soil, 0, potH - 0.02, 0, 16);
+  const trunkH = h * 0.28;
+  cy(g, 0.018, 0.024, trunkH, MAT.woodPale, 0, potH - 0.02, 0, 8);
+  const top = potH + trunkH;
+  const r0 = Math.min(0.15, h * 0.11);
+  sp(g, r0, MAT.leaf, 0, top, 0, 12);
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * Math.PI * 2 + 0.4;
+    sp(g, r0 * 0.72, i % 2 ? MAT.leafDark : MAT.leaf,
+      Math.cos(a) * r0 * 0.78, top + h * 0.09 + (i % 3) * 0.05, Math.sin(a) * r0 * 0.78, 10);
+  }
+}
+
+/* ---------------- 卧室 ---------------- */
+
+function bed(g, p, L, low) {
+  const { w, d } = L;
+  bx(g, w - 0.08, 0.06, d - 0.10, MAT.woodDark, 0, 0, 0.02);     // 底座
+  bx(g, w - 0.10, 0.24, d - 0.14, MAT.wood, 0, 0.06, 0.03);      // 床架
+  bx(g, w - 0.04, 0.26, d - 0.10, MAT.cream2, 0, 0.30, 0.03);    // 床垫
+  bx(g, w, 0.72, 0.08, MAT.wood, 0, 0.24, -(d / 2 - 0.04));      // 床头板
+  bx(g, w + 0.02, 0.03, 0.10, MAT.brass, 0, 0.96, -(d / 2 - 0.04));
+  bx(g, w - 0.02, 0.10, d * 0.60, MAT.cream2, 0, 0.54, 0.18);    // 被面
+  bx(g, w - 0.02, 0.11, 0.30, MAT.rose, 0, 0.54, d / 2 - 0.34);  // 玫红搭毯
+  for (const s of [-1, 1]) {                                     // 枕头
+    bx(g, 0.60, 0.14, 0.34, MAT.cream2, s * 0.33, 0.56, -(d / 2 - 0.30));
+  }
+  if (low) return;
+  bx(g, 0.66, 0.02, 0.36, MAT.roseDeep, -0.36, 0.61, -(d / 2 - 0.28));  // 抱枕
+}
+
+function nightstand(g, p, L, low) {
+  const { w, d, h } = L;
+  bx(g, w - 0.04, h - 0.14, d - 0.04, MAT.wood, 0, 0.10, 0);
+  bx(g, w, 0.04, d, MAT.woodPale, 0, h - 0.04, 0);
+  bx(g, w - 0.08, 0.16, 0.02, MAT.cream, 0, 0.24, d / 2 - 0.02);
+  sp(g, 0.016, MAT.brass, 0, 0.32, d / 2, 8);
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      bx(g, 0.035, 0.10, 0.035, MAT.brass, sx * (w / 2 - 0.05), 0, sz * (d / 2 - 0.05));
+    }
+  }
+  if (low) return;
+  bx(g, 0.14, 0.03, 0.10, BOOKS[1], 0.10, h, 0);                 // 一本书
+}
+
+function lamp(g, p, L) {
+  const { w } = L;
+  cy(g, w * 0.34, w * 0.38, 0.02, MAT.brass, 0, 0, 0, 16);
+  cy(g, 0.014, 0.014, 0.26, MAT.brass, 0, 0.02, 0, 8);
+  cy(g, 0.075, 0.105, 0.16, MAT.glow, 0, 0.28, 0, 16);
+  sp(g, 0.018, MAT.brass, 0, 0.45, 0, 8);
+}
+
+function wardrobe(g, p, L) {
+  const { w, d, h } = L;
+  bx(g, w - 0.06, 0.10, d - 0.06, MAT.dark, 0, 0, 0);
+  bx(g, w, h - 0.14, d - 0.06, MAT.wood, 0, 0.10, 0);
+  bx(g, w, 0.03, d, MAT.brass, 0, h - 0.04, 0);
+  for (const s of [-1, 1]) {
+    bx(g, w / 2 - 0.04, h - 0.24, 0.02, MAT.woodPale, s * (w / 4), 0.14, d / 2 - 0.02);
+    bx(g, 0.02, 0.36, 0.02, MAT.brass, s * 0.045, 0.90, d / 2 - 0.008);
+    bx(g, w / 2 - 0.16, 0.012, 0.012, MAT.brass, s * (w / 4), h - 0.40, d / 2 - 0.008);
+  }
+}
+
+/* ---------------- 厨房 / 餐厅 ---------------- */
+
+function counter(g, p, L, low) {
+  const { w, d, h } = L;
+  bx(g, w - 0.10, 0.08, d - 0.10, MAT.dark, 0, 0, 0);            // 踢脚
+  bx(g, w, h - 0.12, d - 0.06, MAT.wood, 0, 0.08, 0);            // 柜体
+  bx(g, w, 0.04, d + 0.01, MAT.ceramic, 0, h - 0.04, 0);         // 台面
+  const n = Math.max(2, Math.round(w / 0.55));
+  const pw = w / n - 0.02;
+  for (let i = 0; i < n; i++) {
+    const x = -w / 2 + (w / n) * (i + 0.5);
+    bx(g, pw, h - 0.22, 0.02, MAT.cream, x, 0.14, d / 2 - 0.02);
+    bx(g, 0.02, 0.10, 0.02, MAT.brass, x, 0.72, d / 2 - 0.008);
+  }
+  bx(g, w, 0.03, 0.02, MAT.brass, 0, h - 0.05, d / 2 - 0.008);   // 台面前缘金线
+  if (low) return;
+  cy(g, 0.05, 0.05, 0.12, MAT.ceramic, w / 2 - 0.28, h, 0, 12);  // 台面摆件
+}
+
+function sink(g, p, L) {
+  const { w, d } = L;
+  bx(g, w - 0.06, 0.02, d - 0.10, MAT.metal, 0, -0.01, 0);       // 盆沿
+  bx(g, w - 0.16, 0.006, d - 0.20, MAT.dark, 0, 0.011, 0);       // 盆口（暗）
+  cy(g, 0.013, 0.013, 0.22, MAT.brass, 0, 0.01, -(d / 2 - 0.10), 8);
+  bx(g, 0.024, 0.02, 0.11, MAT.brass, 0, 0.21, -(d / 2 - 0.06));
+}
+
+function hob(g, p, L) {
+  const { w, d } = L;
+  bx(g, w, 0.012, d, MAT.screen, 0, 0.002, 0);
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      torus(g, 0.075, 0.008, MAT.dark, sx * 0.12, 0.017, sz * 0.14, 20);
+    }
+  }
+  for (const s of [-1, 1]) {
+    for (const t of [-1, 1]) {
+      cy(g, 0.016, 0.016, 0.022, MAT.brass, s * 0.10, 0.014, t * (d / 2 - 0.16), 10);
+    }
+  }
+}
+
+function upper(g, p, L) {
+  const { w, d, h } = L;
+  bx(g, w, h, d - 0.02, MAT.wood, 0, 0, 0);
+  for (const s of [-1, 1]) {
+    bx(g, w / 2 - 0.03, h - 0.08, 0.02, MAT.woodPale, s * (w / 4), 0.04, d / 2 - 0.01);
+    bx(g, 0.02, 0.20, 0.02, MAT.brass, s * 0.05, h / 2 - 0.10, d / 2 - 0.004);
+  }
+  bx(g, w - 0.10, 0.012, 0.05, MAT.glow, 0, -0.014, d / 2 - 0.09);  // 柜底灯带
+}
+
+function fridge(g, p, L) {
+  const { w, d, h } = L;
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      bx(g, 0.05, 0.06, 0.05, MAT.dark, sx * (w / 2 - 0.06), 0, sz * (d / 2 - 0.06));
+    }
+  }
+  bx(g, w, h - 0.06, d - 0.04, MAT.ceramic, 0, 0.06, 0);
+  bx(g, w - 0.02, 0.90, 0.02, MAT.cream2, 0, 0.10, d / 2 - 0.015);
+  bx(g, w - 0.02, 0.68, 0.02, MAT.cream2, 0, 1.06, d / 2 - 0.015);
+  bx(g, w - 0.02, 0.04, 0.02, MAT.metal, 0, 1.00, d / 2 - 0.015);
+  for (const y of [0.62, 1.22]) {
+    bx(g, 0.02, 0.34, 0.03, MAT.brass, w / 2 - 0.08, y, d / 2 - 0.006);
+  }
+}
+
+function dining(g, p, L, low) {
+  const { w, d, h } = L;
+  bx(g, w, 0.06, d, MAT.wood, 0, h - 0.06, 0);                   // 台面
+  bx(g, w - 0.18, 0.07, d - 0.18, MAT.woodDark, 0, h - 0.13, 0);
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      bx(g, 0.05, h - 0.06, 0.05, MAT.wood, sx * (w / 2 - 0.07), 0, sz * (d / 2 - 0.07));
+    }
+  }
+  bx(g, w - 0.02, 0.012, 0.012, MAT.brass, 0, h - 0.02, d / 2 - 0.006);
+  if (low) return;
+  cy(g, 0.045, 0.055, 0.12, MAT.ceramic, 0, h, 0, 12);           // 花瓶
+  for (let i = 0; i < 3; i++) {
+    const a = (i / 3) * Math.PI * 2;
+    sp(g, 0.038, i === 1 ? MAT.rose : MAT.cream2, Math.cos(a) * 0.05, h + 0.17, Math.sin(a) * 0.05, 8);
+  }
+}
+
+function chair(g, p, L, low) {
+  const { w, d, h } = L;
+  bx(g, w, 0.045, d, MAT.wood, 0, 0.43, 0);                      // 座面
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      bx(g, 0.035, 0.43, 0.035, MAT.wood, sx * (w / 2 - 0.04), 0, sz * (d / 2 - 0.04));
+    }
+  }
+  for (const s of [-1, 1]) {
+    bx(g, 0.035, h - 0.47, 0.035, MAT.wood, s * (w / 2 - 0.04), 0.47, -(d / 2 - 0.04));
+  }
+  bx(g, w - 0.06, 0.18, 0.03, MAT.woodPale, 0, 0.64, -(d / 2 - 0.04));
+  bx(g, w - 0.02, 0.012, 0.012, MAT.brass, 0, 0.62, -(d / 2 - 0.03));
+  if (low) return;
+  bx(g, w - 0.08, 0.03, d - 0.08, MAT.rose, 0, 0.475, 0);
+}
+
+/* ---------------- 卫生间 ---------------- */
+
+function vanity(g, p, L, low) {
+  const { w, d, h } = L;
+  bx(g, w - 0.04, 0.66, d - 0.08, MAT.wood, 0, 0.10, 0);
+  bx(g, w, 0.06, d, MAT.ceramic, 0, 0.76, 0);                    // 台面
+  cy(g, 0.17, 0.13, 0.13, MAT.ceramic, 0, 0.82, 0.02, 20);       // 盆
+  cy(g, 0.15, 0.15, 0.008, MAT.metal, 0, 0.945, 0.02, 20);       // 盆底
+  cy(g, 0.013, 0.013, 0.14, MAT.brass, 0, 0.82, -(d / 2 - 0.10), 8);
+  bx(g, 0.022, 0.02, 0.10, MAT.brass, 0, 0.93, -(d / 2 - 0.05));
+  for (const s of [-1, 1]) {
+    bx(g, w / 2 - 0.06, 0.52, 0.02, MAT.cream, s * (w / 4), 0.16, d / 2 - 0.02);
+    sp(g, 0.015, MAT.brass, 0, 0.42, d / 2 - 0.006, 8);
+  }
+  if (low) return;
+  cy(g, 0.03, 0.03, 0.10, MAT.ceramic, w / 2 - 0.14, 0.82, -0.06, 10);  // 杯子
+}
+
+function mirror(g, p, L) {
+  const { w, h, d } = L;
+  bx(g, w, h, d, MAT.brass, 0, 0, 0);
+  bx(g, w - 0.07, h - 0.07, 0.012, MAT.mirror, 0, 0.035, d / 2 - 0.006);
+  bx(g, w - 0.14, 0.012, 0.02, MAT.glow, 0, h - 0.005, d / 2 - 0.01);   // 镜前灯
+}
+
+function toilet(g, p, L) {
+  const { d } = L;
+  bx(g, 0.26, 0.34, 0.26, MAT.ceramic, 0, 0, 0.04);              // 基座
+  cy(g, 0.20, 0.15, 0.16, MAT.ceramic, 0, 0.34, 0.10, 20);       // 便体
+  torus(g, 0.175, 0.022, MAT.ceramic, 0, 0.51, 0.10, 28);        // 座圈
+  bx(g, 0.36, 0.42, 0.18, MAT.ceramic, 0, 0.34, -(d / 2 - 0.10));// 水箱
+  bx(g, 0.40, 0.02, 0.20, MAT.cream2, 0, 0.76, -(d / 2 - 0.10));
+  cy(g, 0.022, 0.022, 0.012, MAT.brass, 0, 0.78, -(d / 2 - 0.10), 10);
+}
+
+function shower(g, p, L) {
+  const { w, d, h } = L;
+  bx(g, w, 0.06, d, MAT.ceramic, 0, 0, 0);                       // 底盘
+  cy(g, 0.05, 0.05, 0.006, MAT.metal, 0, 0.06, 0.20, 12);        // 地漏
+  bx(g, w, h, 0.03, MAT.ceramic, 0, 0.06, -(d / 2 - 0.015));     // 后墙（世界 +z）
+  bx(g, 0.03, h, d, MAT.ceramic, w / 2 - 0.015, 0.06, 0);        // 侧墙（世界 -x）
+  const gh = h - 0.14;
+  bx(g, w - 0.04, gh, 0.02, MAT.glass, 0, 0.06, d / 2 - 0.02);   // 玻璃（世界 -z）
+  bx(g, 0.02, gh, d - 0.04, MAT.glass, -(w / 2 - 0.02), 0.06, 0);// 玻璃（世界 +x）
+  bx(g, w - 0.04, 0.03, 0.03, MAT.brass, 0, 0.06 + gh, d / 2 - 0.02);
+  bx(g, 0.03, gh + 0.03, 0.03, MAT.brass, -(w / 2 - 0.02), 0.06, d / 2 - 0.02);
+  bx(g, 0.04, 0.04, 0.26, MAT.brass, 0, h - 0.06, -(d / 2 - 0.16));      // 花洒臂
+  cy(g, 0.09, 0.09, 0.018, MAT.metal, 0, h - 0.08, -(d / 2 - 0.30), 16); // 花洒头
+  bx(g, 0.16, 0.10, 0.05, MAT.brass, 0, 1.05, -(d / 2 - 0.03));          // 混水阀
+}
+
+/* ---------------- 玄关 / 阳台 ---------------- */
+
+function shoeCab(g, p, L, low) {
+  const { w, d, h } = L;
+  bx(g, w - 0.06, 0.08, d - 0.06, MAT.dark, 0, 0, 0);
+  bx(g, w, h - 0.12, d - 0.06, MAT.wood, 0, 0.08, 0);
+  bx(g, w, 0.04, d, MAT.woodPale, 0, h - 0.04, 0);
+  for (const s of [-1, 1]) {
+    bx(g, w / 2 - 0.03, h - 0.28, 0.02, MAT.cream, s * (w / 4), 0.12, d / 2 - 0.02);
+    bx(g, 0.02, 0.16, 0.02, MAT.brass, s * 0.06, 0.62, d / 2 - 0.008);
+  }
+  if (low) return;
+  bx(g, 0.22, 0.02, 0.14, MAT.brass, 0.16, h, 0);                // 小托盘
+  sp(g, 0.03, MAT.roseDeep, 0.16, h + 0.04, 0, 8);               // 钥匙球
+}
+
+function railing(g, p, L) {
+  const { w, d, h } = L;
+  bx(g, w, 0.05, d, MAT.brass, 0, h - 0.05, 0);                  // 扶手
+  bx(g, w, 0.02, d * 0.6, MAT.brass, 0, 0.06, 0);
+  const posts = Math.max(2, Math.round(w / 0.52));
+  for (let i = 0; i < posts; i++) {
+    const x = -w / 2 + (w / (posts - 1)) * i;
+    cy(g, 0.019, 0.019, h - 0.05, MAT.metal, x, 0, 0, 8);
+  }
+  const bars = Math.round(w / 0.16);
+  for (let i = 0; i <= bars; i++) {
+    const x = -w / 2 + (w / bars) * i;
+    cy(g, 0.007, 0.007, h - 0.11, MAT.brass, x, 0.08, 0, 6);
+  }
+}
+
+function patio(g, p, L) {
+  const { w, d, h } = L;
+  for (let i = -1; i <= 1; i++) {
+    bx(g, w - 0.04, 0.03, 0.12, MAT.wood, 0, 0.42, i * 0.15);
+  }
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      bx(g, 0.035, 0.42, 0.035, MAT.wood, sx * (w / 2 - 0.03), 0, sz * (d / 2 - 0.05));
+    }
+    bx(g, 0.035, h - 0.45, 0.035, MAT.wood, sx * (w / 2 - 0.03), 0.45, -(d / 2 - 0.04));
+    bx(g, 0.03, 0.03, d - 0.10, MAT.wood, sx * (w / 2 - 0.02), 0.62, 0.02);   // 扶手
+  }
+  for (const y of [0.56, 0.72]) {
+    bx(g, w - 0.06, 0.10, 0.025, MAT.woodPale, 0, y, -(d / 2 - 0.04));
+  }
+  bx(g, w - 0.02, 0.012, 0.012, MAT.brass, 0, h - 0.02, -(d / 2 - 0.04));
+}
+
+/* ---------------- 查表 ---------------- */
+
+export const BUILDERS = {
+  sofa, coffee, tvUnit, tv, rug, shelf, plant,
+  bed, nightstand, lamp, wardrobe,
+  counter, sink, hob, upper, fridge, dining, chair,
+  vanity, mirror, toilet, shower,
+  shoeCab, railing, patio,
+};
