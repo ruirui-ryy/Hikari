@@ -205,21 +205,30 @@ function bed(g, p, L, low) {
   rbox(g, w + 0.08, 0.10, 0.34, 0.04, MAT.throw, 0, matTop + 0.15, duvetZ + d * 0.20);
   rbox(g, w + 0.08, 0.30, 0.035, 0.017, MAT.throw, 0, matTop - 0.18, duvetZ + d * 0.20 + 0.17);
 
-  // 枕头：两只，圆角 + 往后仰 15° 靠在床头板上，左右各偏 4°
+  // 枕头：两只，圆角 + 往后仰 15° 靠在床头板上，左右各偏 4°。
+  // 后仰之后最低点在「后下角」，所以重心要按 h/2·cosθ + d/2·sinθ 抬高，
+  // 否则枕头会悬在床垫上方 5cm —— 这是第一版踩过的坑。
+  const lean = 0.26;
+  const pilH = 0.17;
+  const pilD = 0.36;
+  const seat = matTop - 0.012;                       // 陷进床垫 1.2cm
+  const pilCY = seat + (pilH / 2) * Math.cos(lean) + (pilD / 2) * Math.sin(lean);
   for (const s of [-1, 1]) {
-    const pil = rbox(g, w * 0.46, 0.17, 0.36, 0.075, MAT.pillow, 0, 0, 0);
-    pil.position.set(s * (w * 0.235), matTop + 0.14, head + 0.30);
-    pil.rotation.set(-0.26, 0, s * 0.06);
+    const pil = rbox(g, w * 0.46, pilH, pilD, 0.075, MAT.pillow, 0, 0, 0);
+    pil.position.set(s * (w * 0.235), pilCY, head + 0.245);
+    pil.rotation.set(-lean, 0, s * 0.06);
   }
 
   if (low) return;
-  // 抱枕：两只小方枕，斜靠在枕头上，一只歪一点
-  const cu1 = rbox(g, 0.36, 0.13, 0.36, 0.05, MAT.cushion, 0, 0, 0);
-  cu1.position.set(-w * 0.20, matTop + 0.30, head + 0.50);
-  cu1.rotation.set(-0.42, 0.22, 0.06);
-  const cu2 = rbox(g, 0.30, 0.11, 0.30, 0.045, MAT.cushion, 0, 0, 0);
-  cu2.position.set(w * 0.16, matTop + 0.28, head + 0.56);
-  cu2.rotation.set(-0.36, -0.30, -0.10);
+  // 抱枕：两只小方枕，立在床垫上、后仰靠在枕头前面
+  const cushion = (cx, cz, size, tilt, yaw, roll) => {
+    const hh = size * 0.34;
+    const m = rbox(g, size, hh, size, size * 0.14, MAT.cushion, 0, 0, 0);
+    m.position.set(cx, seat + 0.012 + (hh / 2) * Math.cos(tilt) + (size / 2) * Math.sin(tilt), cz);
+    m.rotation.set(-tilt, yaw, roll);
+  };
+  cushion(-w * 0.20, head + 0.44, 0.36, 0.40, 0.22, 0.06);
+  cushion(w * 0.16, head + 0.50, 0.30, 0.34, -0.30, -0.10);
 }
 
 function nightstand(g, p, L, low) {
