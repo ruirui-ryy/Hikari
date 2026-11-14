@@ -29,15 +29,49 @@ const cloth = (name, color) => new THREE.MeshStandardMaterial({
   metalness: 0,
 });
 
+const GRAIN = getTextures().grain;
+/** 实木：一张中性木纹贴图喂三种木色，靠 color 区分深浅 */
+const timber = (name, color, roughness) => new THREE.MeshStandardMaterial({
+  name,
+  color,
+  map: GRAIN.map,
+  roughnessMap: GRAIN.roughnessMap,
+  normalMap: GRAIN.normalMap,
+  normalScale: new THREE.Vector2(0.55, 0.55),
+  roughness,
+  metalness: 0,
+});
+
+/** 床品：linen / velvet / quilt 三套床用织物，同一个工厂 */
+const bedding = (name, color, set, normal, roughness = 1) => new THREE.MeshStandardMaterial({
+  name,
+  color,
+  map: set.map,
+  roughnessMap: set.roughnessMap,
+  normalMap: set.normalMap,
+  normalScale: new THREE.Vector2(normal, normal),
+  roughness,
+  metalness: 0,
+});
+
+const LINEN = getTextures().linen;
+const VELVET = getTextures().velvet;
+const QUILT = getTextures().quilt;
+
 export const MAT = {
-  wood:      std('wood', 0xa96b40, 0.62),
-  woodDark:  std('woodDark', 0x7c4b30, 0.68),
-  woodPale:  std('woodPale', 0xc08a5c, 0.60),
+  wood:      timber('wood', 0xa96b40, 0.92),
+  woodDark:  timber('woodDark', 0x7c4b30, 0.96),
+  woodPale:  timber('woodPale', 0xc08a5c, 0.9),
   brass:     std('brass', 0xe8c48a, 0.30, 0.72),
   cream:     std('cream', 0xf2e6da, 0.94),
   cream2:    std('cream2', 0xfbf4ec, 0.90),
   fabric:    cloth('fabric', 0xe9ded1),
   fabricRose: cloth('fabric:rose', 0xb4506e),
+  sheet:     bedding('sheet', 0xf8f3ec, LINEN, 0.3),
+  pillow:    bedding('pillow', 0xfcf7f1, LINEN, 0.34),
+  duvet:     bedding('duvet', 0xf1eae0, QUILT, 0.85),
+  throw:     bedding('throw', 0xb4506e, VELVET, 0.55),
+  cushion:   bedding('cushion', 0x8c3c56, VELVET, 0.55),
   rose:      std('rose', 0xb4506e, 0.86),
   roseDeep:  std('roseDeep', 0x8c3c56, 0.86),
   ceramic:   std('ceramic', 0xf8f5f0, 0.22),

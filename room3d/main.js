@@ -448,7 +448,8 @@ function boot() {
   sun.position.set(1.6, 14.0, -7.2);
   sun.target.position.set(3.5, 0, 3.6);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(1024, 1024);
+  // 画质优先：2048 的阴影贴图，窗棂投在地板上的影子不会糊成一团
+  sun.shadow.mapSize.set(2048, 2048);
   sun.shadow.camera.left = -8.5;
   sun.shadow.camera.right = 8.5;
   sun.shadow.camera.top = 8.5;

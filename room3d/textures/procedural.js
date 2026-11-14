@@ -364,65 +364,237 @@ function wallSet(size, aniso) {
  * 变成一片摩尔纹。这里用「粗细不等的经纬 + 随机起绒」做出亚麻的手感，
  * 频率是乱的，就只剩颗粒感。
  */
-function fabricSet(size, aniso) {
+function weaveSet(size, aniso, p) {
+  const {
+    seed = 6100,
+    base = '#eae4dc',
+    warp,
+    weft,
+    fuzz = 12,
+    strength = 1,
+    tintWarp = [255, 255, 255, 0.05],
+    tintWeft = [120, 100, 90, 0.035],
+    fuzzTint = 0.02,
+    cells = 5,
+  } = p;
+
   const color = surface(size);
   const rough = surface(size);
   const height = surface(size);
   const c = color.ctx;
   const r = rough.ctx;
   const h = height.ctx;
-  const rnd = mulberry32(6100);
+  const rnd = mulberry32(seed);
 
-  c.fillStyle = '#eae4dc';
+  c.fillStyle = base;
   c.fillRect(0, 0, size, size);
   r.fillStyle = '#e6e6e6';
   r.fillRect(0, 0, size, size);
   h.fillStyle = '#808080';
   h.fillRect(0, 0, size, size);
 
-  // 经线：宽度 2–5px，间距 6–13px，深浅随机
-  let x = 0;
-  while (x < size) {
-    const w = 2 + rnd() * 3;
-    const tone = 148 + rnd() * 26;
-    h.fillStyle = rgba(tone, tone, tone, 1);
-    h.fillRect(x, 0, w, size);
-    c.fillStyle = rgba(255, 255, 255, 0.05);
-    c.fillRect(x, 0, w, size);
-    x += w + 6 + rnd() * 7;
-  }
-  // 纬线：比经线暗一点，织物的横纹
-  let y = 0;
-  while (y < size) {
-    const w = 1.5 + rnd() * 3;
-    const tone = 100 + rnd() * 22;
-    h.fillStyle = rgba(tone, tone, tone, 1);
-    h.fillRect(0, y, size, w);
-    c.fillStyle = rgba(120, 100, 90, 0.035);
-    c.fillRect(0, y, size, w);
-    y += w + 5 + rnd() * 8;
-  }
+  // 一组平行线：spec = [宽度, 宽度抖动, 间距, 间距抖动, 高度亮度, 亮度抖动]
+  const family = (horizontal, spec, tint) => {
+    let t = 0;
+    while (t < size) {
+      const w = spec[0] + rnd() * spec[1];
+      const tone = spec[4] + rnd() * spec[5];
+      h.fillStyle = rgba(tone, tone, tone, 1);
+      c.fillStyle = rgba(tint[0], tint[1], tint[2], tint[3]);
+      if (horizontal) {
+        h.fillRect(0, t, size, w);
+        c.fillRect(0, t, size, w);
+      } else {
+        h.fillRect(t, 0, w, size);
+        c.fillRect(t, 0, w, size);
+      }
+      t += w + spec[2] + rnd() * spec[3];
+    }
+  };
+  family(false, warp, tintWarp);
+  family(true, weft, tintWeft);
 
   // 起绒：大量短划，把等间距彻底打散
-  for (let i = 0; i < size * 12; i += 1) {
+  for (let i = 0; i < size * fuzz; i += 1) {
     const px = rnd() * size;
     const py = rnd() * size;
     const len = 1 + rnd() * 4;
     const l = rnd() < 0.55 ? 210 : 96;
     h.fillStyle = rgba(l, l, l, 0.5);
     h.fillRect(px, py, len, 1);
-    c.fillStyle = rgba(l, l, l, 0.02);
+    c.fillStyle = rgba(l, l, l, fuzzTint);
     c.fillRect(px, py, len, 1);
   }
 
-  fbm(h, size, 78, { layers: 2, cells: 5, alpha: 0.22 });
-  fbm(c, size, 77, { layers: 2, cells: 4, alpha: 0.05 });
-  fbm(r, size, 79, { layers: 2, cells: 5, alpha: 0.14 });
+  fbm(h, size, seed + 3, { layers: 2, cells, alpha: 0.22 });
+  fbm(c, size, seed + 2, { layers: 2, cells: Math.max(3, cells - 1), alpha: 0.05 });
+  fbm(r, size, seed + 4, { layers: 2, cells, alpha: 0.14 });
 
   return {
     map: toTexture(color.canvas, { srgb: true, aniso }),
     roughnessMap: toTexture(rough.canvas, { aniso }),
-    normalMap: toTexture(heightToNormal(height.canvas, size, 1.0), { aniso }),
+    normalMap: toTexture(heightToNormal(height.canvas, size, strength), { aniso }),
+  };
+}
+
+/** 沙发布：亚麻，中等粗细 */
+function fabricSet(size, aniso) {
+  return weaveSet(size, aniso, {
+    seed: 6100,
+    warp: [2, 3, 6, 7, 148, 26],
+    weft: [1.5, 3, 5, 8, 100, 22],
+    fuzz: 12,
+    strength: 1.0,
+  });
+}
+
+/** 床单/枕套：更细更紧的平纹棉，几乎看不到线，只有一层布纹 */
+function linenSet(size, aniso) {
+  return weaveSet(size, aniso, {
+    seed: 6200,
+    base: '#f4eee7',
+    warp: [1.2, 1.6, 2.6, 2.4, 178, 14],
+    weft: [1.0, 1.4, 2.4, 2.2, 162, 16],
+    fuzz: 26,
+    strength: 0.55,
+    tintWarp: [255, 255, 255, 0.035],
+    tintWeft: [150, 130, 118, 0.03],
+  });
+}
+
+/** 搭毯/抱枕：绒面，经纬几乎被绒毛盖住 */
+function velvetSet(size, aniso) {
+  return weaveSet(size, aniso, {
+    seed: 6300,
+    base: '#f1e9e1',
+    warp: [3, 5, 4, 5, 118, 12],
+    weft: [2.5, 4, 4, 5, 112, 10],
+    fuzz: 60,
+    strength: 0.72,
+    tintWarp: [255, 255, 255, 0.02],
+    tintWeft: [90, 70, 70, 0.02],
+    fuzzTint: 0.012,
+    cells: 4,
+  });
+}
+
+/**
+ * 家具木纹：细长的直纹 + 几个结疤，颜色是中性的浅木色，
+ * 真正的色调交给材质的 color（一张图能吃下 wood / woodDark / woodPale）。
+ * 纹理沿 v 方向拉长，所以竖着的柜门上是竖纹，台面是顺纹。
+ */
+function grainSet(size, aniso) {
+  const color = surface(size);
+  const rough = surface(size);
+  const height = surface(size);
+  const c = color.ctx;
+  const r = rough.ctx;
+  const h = height.ctx;
+  const rnd = mulberry32(7300);
+
+  c.fillStyle = '#dccdbe';
+  c.fillRect(0, 0, size, size);
+  r.fillStyle = '#a8a8a8';
+  r.fillRect(0, 0, size, size);
+  h.fillStyle = '#8a8a8a';
+  h.fillRect(0, 0, size, size);
+
+  // 320 条宽窄不一的竖纹。竖纹只在 u 方向有变化、v 方向恒定，
+  // 所以纵向永远无缝；横向跨过边界时补画一条，接缝也看不到。
+  for (let i = 0; i < 320; i += 1) {
+    const x = rnd() * size;
+    const w = 0.6 + rnd() * 2.8;
+    const dark = rnd() < 0.62;
+    const tone = dark ? 104 + rnd() * 40 : 208 - rnd() * 26;
+    const colorFill = dark
+      ? rgba(104, 74, 52, 0.05 + rnd() * 0.12)
+      : rgba(255, 246, 236, 0.04 + rnd() * 0.07);
+    h.fillStyle = rgba(tone, tone, tone, 0.42);
+    h.fillRect(x, 0, w, size);
+    c.fillStyle = colorFill;
+    c.fillRect(x, 0, w, size);
+    if (x + w > size) {
+      h.fillRect(x - size, 0, w, size);
+      c.fillRect(x - size, 0, w, size);
+    }
+  }
+
+  // 结疤：几圈同心的椭圆。只放在中间 70% 的区域，避免跨过平铺边界
+  for (let i = 0; i < 5; i += 1) {
+    const cx = size * (0.15 + rnd() * 0.7);
+    const cy = size * (0.15 + rnd() * 0.7);
+    const rr = 3 + rnd() * 5;
+    for (let k = 3; k > 0; k -= 1) {
+      c.beginPath();
+      c.ellipse(cx, cy, rr * k * 0.55, rr * k * 1.5, 0, 0, Math.PI * 2);
+      c.strokeStyle = rgba(96, 68, 48, 0.09);
+      c.lineWidth = 1.4;
+      c.stroke();
+    }
+    h.fillStyle = rgba(64, 64, 64, 0.45);
+    h.beginPath();
+    h.ellipse(cx, cy, rr * 0.7, rr * 1.8, 0, 0, Math.PI * 2);
+    h.fill();
+  }
+
+  // 粗糙度可以放心加噪声：它没有形状，接缝看不出来
+  fbm(r, size, 73, { layers: 2, cells: 6, alpha: 0.12 });
+
+  return {
+    map: toTexture(color.canvas, { srgb: true, aniso }),
+    roughnessMap: toTexture(rough.canvas, { aniso }),
+    normalMap: toTexture(heightToNormal(height.canvas, size, 0.9), { aniso }),
+  };
+}
+
+/** 被子绗缝：方格鼓包 + 两道缝线，鼓包用径向渐变，缝线直接压暗 */
+function quiltSet(size, aniso) {
+  const color = surface(size);
+  const rough = surface(size);
+  const height = surface(size);
+  const c = color.ctx;
+  const r = rough.ctx;
+  const h = height.ctx;
+  const step = size / 2;
+  const rnd = mulberry32(9100);
+
+  c.fillStyle = '#f0e8dd';
+  c.fillRect(0, 0, size, size);
+  r.fillStyle = '#e4e4e4';
+  r.fillRect(0, 0, size, size);
+  h.fillStyle = '#5e5e5e';
+  h.fillRect(0, 0, size, size);
+
+  for (let gx = -1; gx <= 2; gx += 1) {
+    for (let gy = -1; gy <= 2; gy += 1) {
+      const cx = gx * step + step * 0.5;
+      const cy = gy * step + step * 0.5;
+      const g = h.createRadialGradient(cx, cy, 0, cx, cy, step * 0.62);
+      g.addColorStop(0, rgba(214, 214, 214, 1));
+      g.addColorStop(1, rgba(102, 102, 102, 1));
+      h.fillStyle = g;
+      h.fillRect(cx - step * 0.62, cy - step * 0.62, step * 1.24, step * 1.24);
+    }
+  }
+
+  for (let i = 0; i <= 2; i += 1) {
+    const p = i * step;
+    h.fillStyle = rgba(46, 46, 46, 1);
+    h.fillRect(0, p - 1.5, size, 3);
+    h.fillRect(p - 1.5, 0, 3, size);
+    c.fillStyle = rgba(150, 138, 126, 0.16);
+    c.fillRect(0, p - 1, size, 2);
+    c.fillRect(p - 1, 0, 2, size);
+  }
+
+  fbm(c, size, 91, { layers: 2, cells: 4, alpha: 0.06 });
+  fbm(h, size, 92, { layers: 2, cells: 7, alpha: 0.18 });
+  fbm(r, size, 93, { layers: 2, cells: 5, alpha: 0.1 });
+
+  return {
+    map: toTexture(color.canvas, { srgb: true, aniso }),
+    roughnessMap: toTexture(rough.canvas, { aniso }),
+    normalMap: toTexture(heightToNormal(height.canvas, size, 1.4), { aniso }),
   };
 }
 
@@ -478,6 +650,14 @@ export const UV_SCALE = {
   wall: 2.4,
   fabric: 0.55,
   'fabric:rose': 0.55,
+  wood: 1.1,
+  woodDark: 1.1,
+  woodPale: 1.1,
+  sheet: 0.35,
+  pillow: 0.35,
+  duvet: 0.55,
+  throw: 0.42,
+  cushion: 0.42,
 };
 
 /** 按材质名给整组建模结果补 UV；不认识的材质跳过 */
@@ -514,6 +694,10 @@ export function getTextures() {
     stone: stoneSet(midSize, 4),
     wall: wallSet(midSize, 4),
     fabric: fabricSet(smallSize, 4),
+    grain: grainSet(midSize, 4),
+    linen: linenSet(smallSize, 4),
+    velvet: velvetSet(smallSize, 4),
+    quilt: quiltSet(smallSize, 4),
     low,
   };
   cache.buildMs = Math.round(performance.now() - t0);
@@ -523,7 +707,9 @@ export function getTextures() {
 /** 渲染器建好之后再把各向异性拉满，不用重新生成贴图 */
 export function setAnisotropy(max) {
   if (!cache) return;
-  for (const set of [cache.wood, cache.stone, cache.wall, cache.fabric]) {
+  const sets = [cache.wood, cache.stone, cache.wall, cache.fabric,
+    cache.grain, cache.linen, cache.velvet, cache.quilt];
+  for (const set of sets) {
     for (const tex of [set.map, set.roughnessMap, set.normalMap]) {
       if (tex) tex.anisotropy = max;
     }
