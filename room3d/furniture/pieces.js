@@ -418,11 +418,80 @@ function patio(g, p, L) {
   bx(g, w - 0.02, 0.012, 0.012, MAT.brass, 0, h - 0.02, -(d / 2 - 0.04));
 }
 
+/* ---------------- 卧室书桌 ---------------- */
+
+function desk(g, p, L, low) {
+  const { w, d, h } = L;
+  bx(g, w, 0.035, d, MAT.woodPale, 0, h - 0.035, 0);              // 桌面
+  bx(g, w - 0.06, 0.26, 0.02, MAT.wood, 0, 0.34, -(d / 2 - 0.02)); // 挡板
+  bx(g, 0.04, h - 0.05, d - 0.04, MAT.wood, w / 2 - 0.03, 0, 0);   // 右腿板
+
+  // 左侧三抽柜
+  const px = -(w / 2 - 0.21);
+  bx(g, 0.40, h - 0.06, d - 0.04, MAT.cream, px, 0.02, 0);
+  for (let i = 0; i < 3; i++) {
+    const y = 0.10 + i * 0.20;
+    bx(g, 0.36, 0.17, 0.02, MAT.cream2, px, y, d / 2 - 0.01);
+    bx(g, 0.10, 0.016, 0.016, MAT.brass, px, y + 0.09, d / 2 + 0.005);
+  }
+  bx(g, w - 0.08, 0.012, 0.012, MAT.brass, 0, h - 0.022, -(d / 2 - 0.025));
+
+  if (low) return;
+  bx(g, 0.26, 0.012, 0.19, MAT.cream2, 0.10, h, 0.02);            // 摊开的笔记本
+  bx(g, 0.27, 0.006, 0.20, MAT.rose, 0.10, h - 0.006, 0.02);
+  cy(g, 0.005, 0.005, 0.13, MAT.dark, 0.24, h + 0.012, 0.06, 6);  // 笔
+  cy(g, 0.032, 0.026, 0.085, MAT.ceramic, -0.12, h, 0.12, 14);    // 杯子
+  const potX = w / 2 - 0.16;
+  cy(g, 0.050, 0.042, 0.070, MAT.ceramic, potX, h, -0.16, 12);    // 花盆
+  cy(g, 0.041, 0.041, 0.010, MAT.soil, potX, h + 0.070, -0.16, 10);
+  sp(g, 0.055, MAT.leaf, potX, h + 0.070 + 0.048, -0.16, 10);     // 小盆栽
+  sp(g, 0.032, MAT.leafDark, potX - 0.035, h + 0.135, -0.14, 8);
+}
+
+function deskchair(g, p, L, low) {
+  const { w, d, h } = L;
+  const lx = w / 2 - 0.045;
+  const lz = d / 2 - 0.045;
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      cy(g, 0.016, 0.020, 0.42, MAT.woodDark, sx * lx, 0, sz * lz, 8);
+    }
+  }
+  bx(g, w - 0.03, 0.055, d - 0.03, MAT.cream2, 0, 0.42, 0);        // 坐垫
+  bx(g, w - 0.07, 0.008, d - 0.07, MAT.rose, 0, 0.475, 0);         // 玫红坐面
+  for (const s of [-1, 1]) {
+    bx(g, 0.03, h - 0.45, 0.03, MAT.woodDark, s * lx, 0.45, -lz);  // 靠背立柱
+  }
+  bx(g, w - 0.05, 0.28, 0.045, MAT.cream2, 0, 0.60, -lz);          // 靠背
+  bx(g, w - 0.09, 0.03, 0.05, MAT.rose, 0, 0.60, -lz);             // 靠背腰枕
+  bx(g, w - 0.02, 0.012, 0.012, MAT.brass, 0, 0.56, -lz);
+  for (const s of [-1, 1]) {
+    bx(g, 0.02, 0.02, d - 0.09, MAT.brass, s * (w / 2 - 0.02), 0.24, 0); // 横撑
+  }
+  if (low) return;
+  bx(g, w - 0.06, 0.05, 0.02, MAT.cream, 0, 0.885, -lz + 0.02);    // 搭在靠背上的毯
+}
+
+/* ---------------- 卧室素色圆毯 ---------------- */
+
+function rugPlain(g, p, L) {
+  const { w, d } = L;
+  const rad = Math.min(w, d) / 2;
+  cy(g, rad, rad, 0.02, MAT.cream2, 0, 0, 0, 48);
+  ring(g, rad - 0.09, rad - 0.05, MAT.rose, 0, 0.021, 0, 48);
+  ring(g, rad - 0.20, rad - 0.19, MAT.brass, 0, 0.022, 0, 48);
+  ring(g, rad * 0.52, rad * 0.50, MAT.brass, 0, 0.022, 0, 40);
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    sp(g, 0.022, MAT.rose, Math.cos(a) * rad * 0.30, 0.026, Math.sin(a) * rad * 0.30, 8);
+  }
+}
+
 /* ---------------- 查表 ---------------- */
 
 export const BUILDERS = {
   sofa, coffee, tvUnit, tv, rug, shelf, plant,
-  bed, nightstand, lamp, wardrobe,
+  bed, nightstand, lamp, wardrobe, desk, deskchair, rugPlain,
   counter, sink, hob, upper, fridge, dining, chair,
   vanity, mirror, toilet, shower,
   shoeCab, railing, patio,

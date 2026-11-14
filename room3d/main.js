@@ -413,8 +413,8 @@ function buildCharacter(scene) {
   ring.name = 'char:ring';
   g.add(ring);
 
-  // 卧室西侧、靠门的位置，避开床和衣柜
-  g.position.set(4.00, 0, 5.30);
+  // 卧室门内的走道：床尾以南、书桌以西的空地
+  g.position.set(4.90, 0, 5.35);
   scene.add(g);
   return g;
 }

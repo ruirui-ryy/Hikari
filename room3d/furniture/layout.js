@@ -49,11 +49,15 @@ export const PIECES = [
   { id: 'living-plant',   room: 'living',  kind: 'plant',     x: 0.40, z: 2.02, w: 0.40, d: 0.40, h: 1.35 },
 
   /* ── 卧室 ───────────────────────────────────────────── */
-  { id: 'bed-bed',        room: 'bedroom', kind: 'bed',       x: 5.18, z: 3.95, w: 1.50, d: 2.00, h: 1.05, face: 'n' },
-  { id: 'bed-night-l',    room: 'bedroom', kind: 'nightstand', x: 4.06, z: 3.15, w: 0.45, d: 0.42, h: 0.52, face: 'n' },
-  { id: 'bed-night-r',    room: 'bedroom', kind: 'nightstand', x: 6.30, z: 3.15, w: 0.45, d: 0.42, h: 0.52, face: 'n' },
-  { id: 'bed-lamp',       room: 'bedroom', kind: 'lamp',      x: 6.30, z: 3.15, w: 0.24, d: 0.24, h: 0.46, y0: 0.52, base: 'bed-night-r' },
-  { id: 'bed-wardrobe',   room: 'bedroom', kind: 'wardrobe',  x: 5.80, z: 5.47, w: 1.60, d: 0.60, h: 2.10, face: 's' },
+  // 编排：床靠西北角（床头朝北），东墙整面留给书桌吃窗外光，
+  // 衣柜挪到北墙的东北角 —— 原来贴南墙时紧挨门口，进门就被一个 2.1m 高的柜子堵脸。
+  { id: 'bed-bed',        room: 'bedroom', kind: 'bed',        x: 4.30, z: 3.95, w: 1.50, d: 2.00, h: 1.05, face: 'n' },
+  { id: 'bed-night',      room: 'bedroom', kind: 'nightstand', x: 5.31, z: 3.16, w: 0.42, d: 0.42, h: 0.52, face: 'n' },
+  { id: 'bed-lamp',       room: 'bedroom', kind: 'lamp',       x: 5.31, z: 3.16, w: 0.24, d: 0.24, h: 0.46, y0: 0.52, base: 'bed-night' },
+  { id: 'bed-wardrobe',   room: 'bedroom', kind: 'wardrobe',   x: 6.10, z: 3.25, w: 1.05, d: 0.60, h: 2.10, face: 'n' },
+  { id: 'bed-desk',       room: 'bedroom', kind: 'desk',       x: 6.50, z: 4.55, w: 0.60, d: 1.20, h: 0.75, face: 'e' },
+  { id: 'bed-chair',      room: 'bedroom', kind: 'deskchair',  x: 5.91, z: 4.53, w: 0.46, d: 0.46, h: 0.90, face: 'w' },
+  { id: 'bed-rug',        room: 'bedroom', kind: 'rugPlain',   x: 5.62, z: 5.12, w: 1.10, d: 1.10, h: 0.03, flat: true },
 
   /* ── 厨房餐厅 ───────────────────────────────────────── */
   { id: 'kit-counter-n',  room: 'kitchen', kind: 'counter',   x: 4.885, z: 0.48, w: 2.67, d: 0.60, h: 0.90, face: 'n' },
@@ -63,8 +67,8 @@ export const PIECES = [
   { id: 'kit-upper',      room: 'kitchen', kind: 'upper',     x: 6.65, z: 1.20, w: 0.34, d: 1.70, h: 0.65, y0: 1.50, wall: true, face: 'e' },
   { id: 'kit-fridge',     room: 'kitchen', kind: 'fridge',    x: 6.50, z: 2.55, w: 0.64, d: 0.56, h: 1.80, face: 'e' },
   { id: 'kit-table',      room: 'kitchen', kind: 'dining',    x: 4.75, z: 1.70, w: 1.10, d: 0.70, h: 0.75 },
-  { id: 'kit-chair-n',    room: 'kitchen', kind: 'chair',     x: 4.75, z: 1.13, w: 0.44, d: 0.44, h: 0.90, face: 's' },
-  { id: 'kit-chair-s',    room: 'kitchen', kind: 'chair',     x: 4.75, z: 2.27, w: 0.44, d: 0.44, h: 0.90, face: 'n' },
+  { id: 'kit-chair-n',    room: 'kitchen', kind: 'chair',     x: 4.75, z: 1.13, w: 0.44, d: 0.44, h: 0.90, face: 'n' },
+  { id: 'kit-chair-s',    room: 'kitchen', kind: 'chair',     x: 4.75, z: 2.27, w: 0.44, d: 0.44, h: 0.90, face: 's' },
 
   /* ── 卫生间 ─────────────────────────────────────────── */
   { id: 'bath-vanity',    room: 'bath',    kind: 'vanity',    x: 0.54, z: 4.83, w: 0.72, d: 0.50, h: 0.97, face: 'n' },
