@@ -39,13 +39,13 @@ export const DOOR_CLEAR = [
 
 export const PIECES = [
   /* ── 客厅 ───────────────────────────────────────────── */
-  { id: 'living-sofa',    room: 'living',  kind: 'sofa',      x: 2.98, z: 3.40, w: 0.90, d: 1.50, h: 0.88, face: 'e' },
-  { id: 'living-table',   room: 'living',  kind: 'coffee',    x: 1.55, z: 3.40, w: 0.54, d: 0.90, h: 0.40 },
-  { id: 'living-tvunit',  room: 'living',  kind: 'tvUnit',    x: 0.38, z: 3.40, w: 0.40, d: 1.40, h: 0.45, face: 'w' },
-  { id: 'living-tv',      room: 'living',  kind: 'tv',        x: 0.36, z: 3.40, w: 0.12, d: 1.05, h: 0.62, y0: 0.45, base: 'living-tvunit', face: 'w' },
-  { id: 'living-rug',     room: 'living',  kind: 'rug',       x: 1.55, z: 3.40, w: 2.10, d: 2.10, h: 0.03, flat: true },
-  { id: 'living-shelf',   room: 'living',  kind: 'shelf',     x: 0.95, z: 4.32, w: 1.30, d: 0.32, h: 1.86, face: 's' },
-  { id: 'living-plant',   room: 'living',  kind: 'plant',     x: 0.40, z: 2.02, w: 0.40, d: 0.40, h: 1.35 },
+  { id: 'living-sofa',    room: 'living',  kind: 'sofa',      x: 0.64, z: 3.00, w: 0.90, d: 1.80, h: 0.88, face: 'w' },
+  { id: 'living-table',   room: 'living',  kind: 'coffee',    x: 1.60, z: 3.30, w: 0.50, d: 0.80, h: 0.40 },
+  { id: 'living-tvunit',  room: 'living',  kind: 'tvUnit',    x: 3.28, z: 3.30, w: 0.30, d: 0.90, h: 0.45, face: 'e' },
+  { id: 'living-tv',      room: 'living',  kind: 'tv',        x: 3.30, z: 3.30, w: 0.10, d: 0.85, h: 0.62, y0: 0.45, base: 'living-tvunit', face: 'e' },
+  { id: 'living-rug',     room: 'living',  kind: 'rug',       x: 1.45, z: 3.15, w: 2.00, d: 2.00, h: 0.03, flat: true },
+  { id: 'living-shelf',   room: 'living',  kind: 'shelf',     x: 1.55, z: 4.32, w: 1.30, d: 0.32, h: 1.86, face: 's' },
+  { id: 'living-plant',   room: 'living',  kind: 'plant',     x: 0.42, z: 4.20, w: 0.40, d: 0.40, h: 1.35 },
 
   /* ── 卧室（原走廊并入，3.34 × 3.94 ≈ 13.2㎡）────────── */
   // 编排：床靠西北角（床头朝北），东墙整面留给书桌吃窗外光，
@@ -67,9 +67,9 @@ export const PIECES = [
   { id: 'kit-hob',        room: 'kitchen', kind: 'hob',       x: 6.52, z: 1.55, w: 0.56, d: 0.58, h: 0.05, y0: 0.90, base: 'kit-counter-e' },
   { id: 'kit-upper',      room: 'kitchen', kind: 'upper',     x: 6.65, z: 1.20, w: 0.34, d: 1.70, h: 0.65, y0: 1.50, wall: true, face: 'e' },
   { id: 'kit-fridge',     room: 'kitchen', kind: 'fridge',    x: 6.50, z: 2.55, w: 0.64, d: 0.56, h: 1.80, face: 'e' },
-  { id: 'kit-table',      room: 'kitchen', kind: 'dining',    x: 4.75, z: 1.70, w: 1.10, d: 0.70, h: 0.75 },
-  { id: 'kit-chair-n',    room: 'kitchen', kind: 'chair',     x: 4.75, z: 1.13, w: 0.44, d: 0.44, h: 0.90, face: 'n' },
-  { id: 'kit-chair-s',    room: 'kitchen', kind: 'chair',     x: 4.75, z: 2.27, w: 0.44, d: 0.44, h: 0.90, face: 's' },
+  { id: 'kit-table',      room: 'kitchen', kind: 'dining',    x: 5.35, z: 1.95, w: 0.95, d: 0.70, h: 0.75 },
+  { id: 'kit-chair-w',    room: 'kitchen', kind: 'chair',     x: 4.52, z: 1.95, w: 0.44, d: 0.44, h: 0.90, face: 'w' },
+  { id: 'kit-chair-s',    room: 'kitchen', kind: 'chair',     x: 5.35, z: 2.52, w: 0.44, d: 0.44, h: 0.90, face: 's' },
 
   /* ── 卫生间 ─────────────────────────────────────────── */
   { id: 'bath-vanity',    room: 'bath',    kind: 'vanity',    x: 0.54, z: 4.83, w: 0.72, d: 0.50, h: 0.97, face: 'n' },

@@ -19,73 +19,16 @@ import { createSky } from './world/skybox.js';
 import { createRoomLights } from './light/room-lights.js';
 import { sample, formatClock, phaseName, wrapHours } from './light/daynight.js';
 import { getTextures, applyUVByMaterial, setAnisotropy } from './textures/procedural.js';
+import { PLAN, ROOMS, WALLS, OFFSET } from './world/plan.js';
+import { createCharacter } from './character/character.js';
+import {
+  findPath, nearestWalkable, isWalkable, blockerAt, inHouse,
+} from './character/nav.js';
 
 /* ---------------- 1. 图纸常量 ---------------- */
 
-const PLAN = {
-  outer: 7.0,      // 外轮廓边长
-  extWall: 0.18,   // 外墙厚
-  part: 0.10,      // 内隔墙厚
-  height: 2.75,    // 层高
-  doorTop: 2.10,   // 门洞高
-};
-
-const O = PLAN.extWall;          // 套内偏移
+const O = OFFSET;                // 套内偏移
 const H = PLAN.height;
-
-/** 六个区域，坐标是套内坐标（BRIEF 原值）
- *  floor: 'wood' | 'stone' 决定铺哪套程序化地面；tint 是给贴图叠的一层很淡的色偏 */
-const ROOMS = [
-  { id: 'balcony', name: '阳台',     x0: 0.00, z0: 0.00, x1: 3.30, z1: 1.55, floor: 'stone', tint: 0xece6de },
-  { id: 'living',  name: '客厅',     x0: 0.00, z0: 1.55, x1: 3.30, z1: 4.35, floor: 'wood',  tint: 0xffffff },
-  { id: 'bath',    name: '卫生间',   x0: 0.00, z0: 4.35, x1: 1.90, z1: 6.64, floor: 'stone', tint: 0xf2f5f8 },
-  { id: 'entry',   name: '玄关',     x0: 1.90, z0: 4.35, x1: 3.30, z1: 6.64, floor: 'stone', tint: 0xf0e6da },
-  { id: 'kitchen', name: '厨房餐厅', x0: 3.30, z0: 0.00, x1: 6.64, z1: 2.70, floor: 'stone', tint: 0xfaf6f0 },
-  { id: 'bedroom', name: '卧室',     x0: 3.30, z0: 2.70, x1: 6.64, z1: 6.64, floor: 'wood',  tint: 0xf7ece2 },
-];
-
-/* 墙：axis 是走向（x / z），at 是另一轴上的中心线（世界坐标）。
-   外墙中心线 = 0.09 / 6.91；内隔墙落在共边上。
-   out = { axis, dir } 是外墙的朝外方向，用来在相机绕到那一侧时把墙藏起来。 */
-const WALLS = [
-  // ── 外墙 ──
-  { axis: 'x', at: 0.09, from: 0, to: 7, t: PLAN.extWall, out: { axis: 'z', dir: -1 }, openings: [
-    { from: 0.30, to: 3.10, bottom: 0.02, top: 2.45, kind: 'glass', mullions: 2 },  // 阳台落地推拉门
-    { from: 3.85, to: 5.65, bottom: 0.95, top: 2.20, kind: 'glass', mullions: 1 },  // 厨房北窗
-  ] },
-  { axis: 'x', at: 6.91, from: 0, to: 7, t: PLAN.extWall, out: { axis: 'z', dir: 1 }, openings: [
-    { from: 2.28, to: 3.18, bottom: 0, top: PLAN.doorTop, kind: 'door', side: -1 },  // 入户门
-    { from: 0.85, to: 1.65, bottom: 1.55, top: 2.15, kind: 'glass', mullions: 1 },   // 卫生间高窗
-  ] },
-  { axis: 'z', at: 6.91, from: 0, to: 7, t: PLAN.extWall, out: { axis: 'x', dir: 1 }, openings: [
-    { from: 3.30, to: 5.40, bottom: 0.90, top: 2.20, kind: 'glass', mullions: 2 },  // 卧室东窗
-  ] },
-  { axis: 'z', at: 0.09, from: 0, to: 7, t: PLAN.extWall, out: { axis: 'x', dir: -1 }, openings: [] },
-
-  // ── 内隔墙 ──
-  // 阳台 / 客厅：推拉玻璃门
-  { axis: 'x', at: 1.73, from: 0.18, to: 3.48, t: PLAN.part, openings: [
-    { from: 0.60, to: 3.10, bottom: 0.01, top: 2.45, kind: 'glass', mullions: 2 },
-  ] },
-  // 客厅 / 厨房：1.15m 无门洞口（BRIEF 里 Originally 写的吧台放不下，改成洞口）
-  { axis: 'z', at: 3.48, from: 0.18, to: 4.53, t: PLAN.part, openings: [
-    { from: 1.75, to: 2.85, bottom: 0, top: 2.30, kind: 'glass', mullions: 0, noGlass: true },
-  ] },
-  // 厨房 / 卧室
-  { axis: 'x', at: 2.88, from: 3.48, to: 6.82, t: PLAN.part, openings: [] },
-  // 客厅 / 卫生间·玄关
-  { axis: 'x', at: 4.53, from: 0.18, to: 3.48, t: PLAN.part, openings: [
-    { from: 2.28, to: 3.18, bottom: 0, top: PLAN.doorTop, kind: 'open' },  // 玄关 → 客厅
-  ] },
-  // 卫生间 / 玄关
-  { axis: 'z', at: 2.08, from: 4.53, to: 6.82, t: PLAN.part, openings: [
-    { from: 5.35, to: 6.25, bottom: 0, top: PLAN.doorTop, kind: 'open' },  // 卫生间门洞
-  ] },
-  // 玄关 / 卧室：走廊并入卧室后，这道墙补成 z 4.53–6.82 一整道，门开在靠南一段
-  { axis: 'z', at: 3.48, from: 4.53, to: 6.82, t: PLAN.part, openings: [
-    { from: 5.72, to: 6.52, bottom: 0, top: PLAN.doorTop, kind: 'open' },  // 卧室门洞
-  ] },
-];
 
 const COLOR = {
   wall: 0xeee2d6,
@@ -127,6 +70,7 @@ const el = {
   slider: document.getElementById('time-slider'),
   auto: document.getElementById('time-auto'),
   presets: document.getElementById('time-presets'),
+  cam: document.getElementById('stat-cam'),
 };
 
 /**
@@ -371,53 +315,8 @@ function buildLabels(scene) {
 }
 
 /** 天空穹顶：程序化竖向渐变，不依赖任何图片 */
-/** 占位角色：胶囊躯干 + 球头 + 四段肢体。VRM 到位后由 character/proxy.js 整体替换 */
-function buildCharacter(scene) {
-  const g = new THREE.Group();
-  g.name = 'character';
-
-  const matSkin = new THREE.MeshStandardMaterial({ color: COLOR.skin, roughness: 0.72 });
-  const matBody = new THREE.MeshStandardMaterial({ color: COLOR.accent, roughness: 0.62 });
-  const matLeg = new THREE.MeshStandardMaterial({ color: COLOR.leg, roughness: 0.82 });
-  const matHair = new THREE.MeshStandardMaterial({ color: COLOR.hair, roughness: 0.55 });
-  const matBrass = new THREE.MeshStandardMaterial({ color: COLOR.brass, roughness: 0.3, metalness: 0.7 });
-
-  const part = (geo, mat, x, y, z, name) => {
-    const m = new THREE.Mesh(geo, mat);
-    m.position.set(x, y, z);
-    m.castShadow = true;
-    m.name = name;
-    g.add(m);
-    return m;
-  };
-
-  part(new THREE.CapsuleGeometry(0.085, 0.50, 6, 12), matLeg, -0.085, 0.34, 0, 'leg.l');
-  part(new THREE.CapsuleGeometry(0.085, 0.50, 6, 12), matLeg, 0.085, 0.34, 0, 'leg.r');
-  part(new THREE.CapsuleGeometry(0.170, 0.34, 8, 16), matBody, 0, 1.02, 0, 'torso');
-  part(new THREE.CapsuleGeometry(0.055, 0.40, 6, 10), matSkin, -0.245, 1.00, 0, 'arm.l');
-  part(new THREE.CapsuleGeometry(0.055, 0.40, 6, 10), matSkin, 0.245, 1.00, 0, 'arm.r');
-  part(new THREE.SphereGeometry(0.135, 20, 16), matSkin, 0, 1.50, 0, 'head');
-  part(
-    new THREE.SphereGeometry(0.145, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.56),
-    matHair, 0, 1.50, 0, 'hair',
-  );
-  part(new THREE.CylinderGeometry(0.175, 0.175, 0.05, 20), matBrass, 0, 0.88, 0, 'belt');
-
-  // 脚下的定位环：告诉用户「这是可互动的角色占位」
-  const ring = new THREE.Mesh(
-    new THREE.RingGeometry(0.24, 0.31, 32),
-    new THREE.MeshBasicMaterial({ color: COLOR.brass, transparent: true, opacity: 0.5, depthWrite: false, side: THREE.DoubleSide }),
-  );
-  ring.rotation.x = -Math.PI / 2;
-  ring.position.y = 0.008;
-  ring.name = 'char:ring';
-  g.add(ring);
-
-  // 卧室门内的走道：床尾以南、书桌以西的空地
-  g.position.set(4.90, 0, 5.35);
-  scene.add(g);
-  return g;
-}
+/* 角色与交互的实现在 boot() 里，见「3.5 角色」。占位模型本身在
+   character/character.js —— 换成 VRM 时只要替换那个文件里的骨架。 */
 
 /* ---------------- 4. 启动 ---------------- */
 
@@ -523,7 +422,15 @@ function boot() {
 
   const furniture = buildFurniture(scene, { low });
   buildLabels(scene);
-  buildCharacter(scene);
+
+  /* ── 角色 ── */
+  const character = createCharacter(scene, {
+    color: { skin: COLOR.skin, body: COLOR.accent, leg: COLOR.leg, hair: COLOR.hair, brass: COLOR.brass },
+  });
+  // 出生点：卧室门内的走道（床尾以南、书桌以西的空地）
+  character.root.position.set(4.90, 0, 5.35);
+  character.root.rotation.y = 0;
+
   applyQuality(low);
 
   /* ── 时间 → 光照 ── */
@@ -669,7 +576,324 @@ function boot() {
     }
     if (k === ',' || k === '<') applyTime(time.hours - 0.5);
     if (k === '.' || k === '>') applyTime(time.hours + 0.5);
+    if (k === 'v') cycleCamera();
+    if (k === 'f') focusCharacter();
   });
+
+  /* ────────────────────────────────────────────────────────────
+     3.5 角色：点击寻路 / 长按拖拽 / 相机跟随与第一视角
+     ──────────────────────────────────────────────────────────── */
+
+  const WALK_SPEED = 1.10;        // m/s，正常人步行速度
+  const walker = {
+    path: [], index: 0, moving: false, speed: 0,
+  };
+
+  const raycaster = new THREE.Raycaster();
+  const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  const hit = new THREE.Vector3();
+  const ndc = new THREE.Vector2();
+
+  /** 把 {x,z} / [x,z] 统一成 [x,z]（nearestWalkable 返回对象，场景里常用数组） */
+  const pair = (p) => (Array.isArray(p) ? p : [p.x, p.z]);
+
+  /** 找一个离 (x,z) 最近的合法落脚点 */
+  function landing(x, z, maxR = 3) {
+    if (isWalkable(x, z)) return [x, z];
+    const near = nearestWalkable(x, z, maxR);
+    return near ? pair(near) : null;
+  }
+
+  /** 屏幕坐标 → 射线（点击判定用） */
+  function rayFromEvent(ev) {
+    const r = renderer.domElement.getBoundingClientRect();
+    ndc.set(
+      ((ev.clientX - r.left) / r.width) * 2 - 1,
+      -((ev.clientY - r.top) / r.height) * 2 + 1,
+    );
+    raycaster.setFromCamera(ndc, camera);
+    return raycaster.ray;
+  }
+
+  /** 屏幕坐标 → 地面上的点（没打到地板就返回 null） */
+  function groundPoint(ev) {
+    const ray = rayFromEvent(ev);
+    return ray.intersectPlane(groundPlane, hit) ? hit.clone() : null;
+  }
+
+  /** 射线最先打到哪件家具（家具已合并，只能拿 AABB 当拾取体） */
+  const pickBox = new THREE.Box3();
+  const pickPoint = new THREE.Vector3();
+  function pieceUnderRay(ray) {
+    let best = null;
+    let bestDist = Infinity;
+    for (const p of furniture.pieces) {
+      pickBox.min.set(p.x0, p.y0 - 0.02, p.z0);
+      pickBox.max.set(p.x1, Math.max(p.y1, p.y0 + 0.02) + 0.02, p.z1);
+      if (ray.intersectBox(pickBox, pickPoint)) {
+        const d = ray.origin.distanceTo(pickPoint);
+        if (d < bestDist) { bestDist = d; best = p; }
+      }
+    }
+    return best;
+  }
+
+  /** 指针是否落在角色身上（拖拽的判定） */
+  function overCharacter(ev) {
+    const r = renderer.domElement.getBoundingClientRect();
+    ndc.set(
+      ((ev.clientX - r.left) / r.width) * 2 - 1,
+      -((ev.clientY - r.top) / r.height) * 2 + 1,
+    );
+    raycaster.setFromCamera(ndc, camera);
+    return raycaster.intersectObject(character.root, true).length > 0;
+  }
+
+  function stopWalking() {
+    walker.path = [];
+    walker.index = 0;
+    walker.moving = false;
+    walker.speed = 0;
+    walker.onArrive = null;
+    character.setSpeed(0);
+    if (character.state === 'walk') character.setState('idle');
+  }
+
+  /** 走到 (x,z)：先直线试，不行再寻路；终点永远落在可站的地方 */
+  function walkTo(x, z, onArrive = null) {
+    if (!inHouse(x, z)) return false;
+    const target = landing(x, z, 4);
+    if (!target) return false;
+    const from = { x: character.root.position.x, z: character.root.position.z };
+    const path = findPath(from, target);
+    if (!path || !path.length) {
+      stopWalking();
+      return false;
+    }
+    walker.path = path.map((p) => [p.x, p.z]);
+    walker.index = 0;
+    walker.moving = true;
+    walker.onArrive = onArrive;
+    character.setState('walk');
+    return true;
+  }
+
+  /* ── 可以「走过去做点什么」的家具 ── */
+  const SIT_H = 0.46;      // 椅面高度（和 pieces.js 的椅子座面一致）
+
+  /** 点家具：走到旁边，然后坐下 / 躺下 */
+  function goUse(piece) {
+    if (!piece) return false;
+    const cx = (piece.x0 + piece.x1) / 2;
+    const cz = (piece.z0 + piece.z1) / 2;
+
+    if (piece.kind === 'bed') {
+      // 站到床尾下方，再躺到床上（脚在床尾，身体朝床头方向伸）
+      const side = landing(cx, piece.z1 + 0.34, 1.2);
+      if (!side) return false;
+      return walkTo(side[0], side[1], () => {
+        character.lieAt(cx, piece.z1 - 0.06, 0, 0.60);
+      });
+    }
+
+    if (piece.kind === 'chair' || piece.kind === 'deskchair' || piece.kind === 'patio') {
+      // 椅子：四个方向里找一个能站的落脚点，再坐上去
+      const tries = [
+        [cx, cz + piece.d / 2 + 0.30],
+        [cx, cz - piece.d / 2 - 0.30],
+        [cx + piece.w / 2 + 0.30, cz],
+        [cx - piece.w / 2 - 0.30, cz],
+      ];
+      let back = null;
+      for (const [tx, tz] of tries) {
+        back = landing(tx, tz, 0.5);
+        if (back) break;
+      }
+      if (!back) return false;
+      const yaw = piece.face === 'n' ? Math.PI : piece.face === 's' ? 0
+        : piece.face === 'w' ? -Math.PI / 2 : Math.PI / 2;
+      return walkTo(back[0], back[1], () => {
+        character.sitAt(cx, cz, yaw, SIT_H);
+      });
+    }
+    return false;
+  }
+
+  /** 每帧沿路径走；到点就下一个，走完回到 idle */
+  function stepWalker(dt) {
+    if (!walker.moving) return;
+    const wp = walker.path[walker.index];
+    if (!wp) {
+      stopWalking();
+      return;
+    }
+    const p = character.root.position;
+    const dx = wp[0] - p.x;
+    const dz = wp[1] - p.z;
+    const dist = Math.hypot(dx, dz);
+    const remain = dist / Math.max(WALK_SPEED, 0.001);
+
+    // 朝向：转向下一个路点（用最短弧转，避免原地打转）
+    if (dist > 0.02) {
+      const want = Math.atan2(dx, dz) + Math.PI;      // 模型正面朝 -z
+      let diff = want - character.root.rotation.y;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      character.root.rotation.y += diff * Math.min(1, dt * 9);
+    }
+
+    const stepLen = Math.min(WALK_SPEED * dt, dist);
+    if (dist > 0.0001) {
+      p.x += (dx / dist) * stepLen;
+      p.z += (dz / dist) * stepLen;
+    }
+    walker.speed = WALK_SPEED;
+    character.setSpeed(walker.speed);
+
+    if (remain <= dt || dist < 0.02) {
+      walker.index += 1;
+      if (walker.index >= walker.path.length) {
+        const done = walker.onArrive;
+        stopWalking();
+        if (done) done();
+      }
+    }
+  }
+
+  /* ── 指针：点击走 / 长按拖 ── */
+  const press = { active: false, dragging: false, id: -1, x: 0, y: 0, t: 0, timer: 0 };
+  const LONG_PRESS = 420;     // ms
+  const CLICK_SLOP = 8;       // px
+
+  function endPress() {
+    clearTimeout(press.timer);
+    press.active = false;
+    press.dragging = false;
+    press.id = -1;
+    controls.enabled = true;
+    document.body.classList.remove('dragging-char');
+  }
+
+  renderer.domElement.addEventListener('pointerdown', (ev) => {
+    if (ev.button !== 0) return;
+    if (camMode === 'first') return;            // 第一视角不接点击/拖拽
+    // 所有按下都记下来（用来区分「点地面」和「转视角」），
+    // 只有按在角色身上才启动长按拖拽的计时器。
+    press.active = true;
+    press.dragging = false;
+    press.id = ev.pointerId;
+    press.x = ev.clientX;
+    press.y = ev.clientY;
+    press.t = performance.now();
+    if (!overCharacter(ev)) return;
+    press.timer = setTimeout(() => {
+      press.dragging = true;
+      controls.enabled = false;
+      stopWalking();
+      character.setState('idle');
+      document.body.classList.add('dragging-char');
+    }, LONG_PRESS);
+  });
+
+  window.addEventListener('pointermove', (ev) => {
+    if (!press.active) return;
+    if (!press.dragging) {
+      if (Math.hypot(ev.clientX - press.x, ev.clientY - press.y) > CLICK_SLOP) {
+        clearTimeout(press.timer);             // 变成旋转视角了，取消长按判定
+        press.active = false;
+        press.id = -1;
+      }
+      return;
+    }
+    const g = groundPoint(ev);
+    if (!g) return;
+    const spot = landing(g.x, g.z, 2);
+    if (spot) character.root.position.set(spot[0], 0, spot[1]);
+  });
+
+  window.addEventListener('pointerup', (ev) => {
+    if (!press.active) return;
+    const quick = performance.now() - press.t < LONG_PRESS;
+    const still = Math.hypot(ev.clientX - press.x, ev.clientY - press.y) <= CLICK_SLOP;
+    const wasDragging = press.dragging;
+    endPress();
+    if (wasDragging) {
+      // 松手：落到最近的合法位置
+      const p = character.root.position;
+      const spot = landing(p.x, p.z, 3);
+      if (spot) character.root.position.set(spot[0], 0, spot[1]);
+      character.setSpeed(0);
+      return;
+    }
+    if (quick && still && !overCharacter(ev)) {
+      // 这是「点地面」：走过去。点在床/椅子上就走到旁边坐下或躺下
+      const piece = pieceUnderRay(rayFromEvent(ev));
+      if (piece && goUse(piece)) return;
+      const g = groundPoint(ev);
+      if (g) walkTo(g.x, g.z);
+    }
+  });
+
+  window.addEventListener('pointercancel', endPress);
+
+  /* ── 相机模式：环绕 / 跟随 / 第一视角 ── */
+  const CAM_MODES = ['orbit', 'follow', 'first'];
+  const CAM_LABEL = { orbit: '环绕', follow: '跟随', first: '第一视角' };
+  let camMode = 'orbit';
+  const camFocus = new THREE.Vector3();
+
+  function setCameraMode(mode) {
+    const prev = camMode;
+    camMode = CAM_MODES.includes(mode) ? mode : 'orbit';
+    controls.enabled = camMode !== 'first';
+    if (camMode === 'follow') {
+      const off = camera.position.clone().sub(controls.target);
+      controls.target.set(character.root.position.x, 1.0, character.root.position.z);
+      camera.position.copy(controls.target).add(off);
+      controls.update();
+    }
+    if (camMode === 'first' && prev !== 'first') {
+      // 从外部机位切进眼睛，先记下俯仰，出去时恢复用
+      controls.enabled = false;
+    }
+    character.setRingVisible(camMode !== 'first');
+    if (el.cam) el.cam.textContent = CAM_LABEL[camMode];
+  }
+
+  /** V：环绕 → 跟随 → 第一视角 → 环绕 */
+  function cycleCamera() {
+    const i = CAM_MODES.indexOf(camMode);
+    setCameraMode(CAM_MODES[(i + 1) % CAM_MODES.length]);
+  }
+
+  /** F：把镜头对到角色身上（环绕模式下也有用） */
+  function focusCharacter() {
+    const p = character.root.position;
+    const off = camera.position.clone().sub(controls.target);
+    controls.target.set(p.x, 0.9, p.z);
+    camera.position.copy(controls.target).add(off);
+    controls.update();
+  }
+
+  function updateCameraModes(dt) {
+    const p = character.root.position;
+    if (camMode === 'follow') {
+      // 注视点追角色，相机跟着平移同样的量 —— 这样用户还能绕着他转
+      const prev = controls.target.clone();
+      controls.target.lerp(camFocus.set(p.x, 1.0, p.z), 1 - Math.pow(0.002, dt));
+      camera.position.add(controls.target.clone().sub(prev));
+      controls.update();
+    } else if (camMode === 'first') {
+      // 眼睛在头部、朝向 = 角色的朝向（模型正面朝 -z）
+      const yaw = character.root.rotation.y;
+      camera.position.set(
+        p.x - Math.sin(yaw) * 0.10,
+        p.y + 1.52,
+        p.z - Math.cos(yaw) * 0.10,
+      );
+      camera.rotation.set(-0.05, yaw, 0, 'YXZ');
+    }
+  }
 
   controls.addEventListener('start', () => { atHome = false; });
 
@@ -709,7 +933,14 @@ function boot() {
     updateExteriorWalls();
     if (time.auto) applyTime(time.hours + dt * time.speed);
     sky.update(dt);
-    controls.update();
+    stepWalker(dt);
+    character.update(dt);
+    if (camMode === 'first') {
+      updateCameraModes(dt);      // 第一视角自己摆相机，不能让 OrbitControls 覆盖
+    } else {
+      controls.update();
+      updateCameraModes(dt);
+    }
     renderer.render(scene, camera);
     requestAnimationFrame(tick);
   }
@@ -739,6 +970,14 @@ function boot() {
     sky,
     textures: TEX,
     lights: roomLights.lamps.map((l) => l.light),
+    character,
+    walkTo,
+    stopWalking,
+    walker,
+    cameraMode: {
+      get: () => camMode,
+      set: (m) => setCameraMode(m),
+    },
     stats: () => ({
       drawCalls: renderer.info.render.calls,
       triangles: renderer.info.render.triangles,
