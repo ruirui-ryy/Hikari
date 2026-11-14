@@ -17,6 +17,10 @@ import { mergeByMaterial } from './lib.js';
    n=0、s=π、e=-π/2、w=+π/2 —— e/w 时局部 x/z 尺寸要互换。 */
 const ROT = { n: 0, s: Math.PI, e: -Math.PI / 2, w: Math.PI / 2 };
 
+/* 防 z-fighting 的微位移：地面板块在 y=0.002，落地件底面原本也在 y=0，
+   远处两者几乎共面会闪；整体抬高 4mm 让它们彻底分开。 */
+const LIFT = 0.004;
+
 export function buildFurniture(scene, { low = false } = {}) {
   const root = new THREE.Group();
   root.name = 'furniture';
@@ -37,7 +41,8 @@ export function buildFurniture(scene, { low = false } = {}) {
 
     const g = new THREE.Group();
     g.name = `piece:${p.id}`;
-    g.position.set(p.x, p.y0 ?? 0, p.z);
+    const y0 = (p.y0 ?? 0) + LIFT;
+    g.position.set(p.x, y0, p.z);
     g.rotation.y = ROT[face];
     builder(g, p, L, low);
 
@@ -57,8 +62,8 @@ export function buildFurniture(scene, { low = false } = {}) {
       x1: p.x + p.w / 2,
       z0: p.z - p.d / 2,
       z1: p.z + p.d / 2,
-      y0: p.y0 ?? 0,
-      y1: (p.y0 ?? 0) + p.h,
+      y0,
+      y1: y0 + p.h,
     });
   }
 

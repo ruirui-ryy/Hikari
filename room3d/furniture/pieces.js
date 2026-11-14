@@ -148,10 +148,12 @@ function plant(g, p, L) {
   const { h } = L;
   const potH = Math.min(0.26, h * 0.24);
   cy(g, 0.145, 0.115, potH, MAT.ceramic, 0, 0, 0, 16);
-  cy(g, 0.138, 0.138, 0.02, MAT.soil, 0, potH - 0.02, 0, 16);
+  // 土面比盆口低 15mm 且收窄到 0.120：原来土面与盆口顶盖同高会闪，
+  // 同高时也正好贴着内壁，收窄后才装得进盆里
+  cy(g, 0.120, 0.120, 0.02, MAT.soil, 0, potH - 0.035, 0, 16);
   const trunkH = h * 0.28;
-  cy(g, 0.018, 0.024, trunkH, MAT.woodPale, 0, potH - 0.02, 0, 8);
-  const top = potH + trunkH;
+  cy(g, 0.018, 0.024, trunkH, MAT.woodPale, 0, potH - 0.035, 0, 8);
+  const top = potH - 0.035 + trunkH;   // 树冠接在树干顶，别让叶子悬空
   const r0 = Math.min(0.15, h * 0.11);
   sp(g, r0, MAT.leaf, 0, top, 0, 12);
   for (let i = 0; i < 5; i++) {
@@ -337,9 +339,10 @@ function vanity(g, p, L, low) {
 
 function mirror(g, p, L) {
   const { w, h, d } = L;
-  bx(g, w, h, d, MAT.brass, 0, 0, 0);
-  bx(g, w - 0.07, h - 0.07, 0.012, MAT.mirror, 0, 0.035, d / 2 - 0.006);
-  bx(g, w - 0.14, 0.012, 0.02, MAT.glow, 0, h - 0.005, d / 2 - 0.01);   // 镜前灯
+  bx(g, w, h, d, MAT.brass, 0, 0, 0);                                     // 铜背板
+  // 镜面比背板前脸再凸出 8mm。原来两块面正好同高，转动视角时共面闪烁。
+  bx(g, w - 0.07, h - 0.07, 0.012, MAT.mirror, 0, 0.035, d / 2 + 0.002);
+  bx(g, w - 0.14, 0.012, 0.02, MAT.glow, 0, h - 0.005, d / 2 + 0.002);   // 镜前灯
 }
 
 function toilet(g, p, L) {
