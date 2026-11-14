@@ -598,6 +598,188 @@ function quiltSet(size, aniso) {
   };
 }
 
+/* ---------------- 罗盘地毯 ---------------- */
+
+/**
+ * 圆形罗盘地毯（参考 docs/art/hikari-room-background.png）：
+ * 外圈双金线 + 32 格罗经刻度 + 内圈 + 八芒罗盘星（四长四短，每芒左右两半深浅不同）。
+ * 贴在圆盘上，UV 直接用 CircleGeometry 自带的 0..1，不要套世界坐标。
+ */
+function rugSet(size, aniso) {
+  const color = surface(size);
+  const rough = surface(size);
+  const height = surface(size);
+  const c = color.ctx;
+  const r = rough.ctx;
+  const h = height.ctx;
+  const R = size / 2;
+  const gold = '#ab7a2b';
+  const goldLt = '#d8a65a';
+  const line = (wv) => size * wv;
+
+  // 底：中心偏暖白，边缘明显偏粉（参考图里外圈是一整条粉色地毯边）
+  const base = c.createRadialGradient(R, R, 0, R, R, R);
+  base.addColorStop(0, '#fdf1ef');
+  base.addColorStop(0.50, '#f8dcdd');
+  base.addColorStop(0.80, '#f2cdd3');
+  base.addColorStop(0.93, '#eec3cb');
+  base.addColorStop(1, '#e2b3bd');
+  c.fillStyle = base;
+  c.fillRect(0, 0, size, size);
+
+  r.fillStyle = '#efefef';
+  r.fillRect(0, 0, size, size);
+  h.fillStyle = '#8a8a8a';
+  h.fillRect(0, 0, size, size);
+
+  // 绒面：极淡的明暗斑 + 一点玫瑰色云纹，避免大面积死平
+  fbm(c, size, 501, { layers: 3, cells: 5, alpha: 0.085 });
+  fbm(c, size, 504, { layers: 2, cells: 13, alpha: 0.055 });
+  fbm(h, size, 502, { layers: 2, cells: 9, alpha: 0.16 });
+  fbm(r, size, 503, { layers: 2, cells: 6, alpha: 0.10 });
+  c.save();
+  c.globalCompositeOperation = 'overlay';
+  c.fillStyle = 'rgba(214,150,160,0.10)';
+  c.beginPath();
+  c.arc(R, R, R * 0.86, 0, Math.PI * 2);
+  c.fill();
+  c.restore();
+
+  const circle = (rad, lw, stroke) => {
+    c.beginPath();
+    c.arc(R, R, rad, 0, Math.PI * 2);
+    c.lineWidth = lw;
+    c.strokeStyle = stroke;
+    c.stroke();
+    // 金线在地毯上是「织进去」的，高度略微抬起，粗糙度更低
+    h.beginPath();
+    h.arc(R, R, rad, 0, Math.PI * 2);
+    h.lineWidth = lw * 1.4;
+    h.strokeStyle = 'rgba(214,214,214,0.75)';
+    h.stroke();
+    r.beginPath();
+    r.arc(R, R, rad, 0, Math.PI * 2);
+    r.lineWidth = lw * 1.6;
+    r.strokeStyle = 'rgba(150,150,150,0.6)';
+    r.stroke();
+  };
+
+  // 外圈双线
+  circle(R * 0.978, line(0.0060), gold);
+  circle(R * 0.936, line(0.0050), gold);
+
+  // 罗经刻度：32 格，正四向加长
+  for (let i = 0; i < 32; i += 1) {
+    const a = (i / 32) * Math.PI * 2;
+    const long = i % 4 === 0;
+    const minor = i % 2 === 0;
+    const r1 = R * 0.928;
+    const r2 = R * (long ? 0.866 : minor ? 0.888 : 0.902);
+    const lw = long ? line(0.0085) : minor ? line(0.0045) : line(0.0030);
+    const p1 = [R + Math.cos(a) * r1, R + Math.sin(a) * r1];
+    const p2 = [R + Math.cos(a) * r2, R + Math.sin(a) * r2];
+    c.beginPath();
+    c.moveTo(p1[0], p1[1]);
+    c.lineTo(p2[0], p2[1]);
+    c.lineWidth = lw;
+    c.strokeStyle = long ? gold : goldLt;
+    c.stroke();
+    h.beginPath();
+    h.moveTo(p1[0], p1[1]);
+    h.lineTo(p2[0], p2[1]);
+    h.lineWidth = lw * 1.4;
+    h.strokeStyle = 'rgba(200,200,200,0.7)';
+    h.stroke();
+  }
+
+  // 内圈：双线，夹一圈 16 个小菱形刻度
+  circle(R * 0.640, line(0.0050), gold);
+  circle(R * 0.608, line(0.0030), goldLt);
+  for (let i = 0; i < 16; i += 1) {
+    const a = (i / 16) * Math.PI * 2 + Math.PI / 16;
+    const rad = R * 0.624;
+    const s = R * 0.012;
+    c.save();
+    c.translate(R + Math.cos(a) * rad, R + Math.sin(a) * rad);
+    c.rotate(a);
+    c.beginPath();
+    c.moveTo(-s, 0);
+    c.lineTo(0, -s * 0.55);
+    c.lineTo(s, 0);
+    c.lineTo(0, s * 0.55);
+    c.closePath();
+    c.fillStyle = gold;
+    c.fill();
+    c.restore();
+  }
+
+  // 八芒罗盘星：四长四短；每芒左右两半一浅一深，做出罗盘纸折角的立体感
+  const star = (a, tip, half, base, lightFill, darkFill) => {
+    const t = [Math.cos(a) * tip, Math.sin(a) * tip];
+    const l = [Math.cos(a + Math.PI / 2) * half, Math.sin(a + Math.PI / 2) * half];
+    const rr = [Math.cos(a - Math.PI / 2) * half, Math.sin(a - Math.PI / 2) * half];
+    const b = [Math.cos(a) * base, Math.sin(a) * base];
+    c.save();
+    c.translate(R, R);
+    c.beginPath();
+    c.moveTo(t[0], t[1]);
+    c.lineTo(l[0], l[1]);
+    c.lineTo(b[0], b[1]);
+    c.closePath();
+    c.fillStyle = lightFill;
+    c.fill();
+    c.beginPath();
+    c.moveTo(t[0], t[1]);
+    c.lineTo(rr[0], rr[1]);
+    c.lineTo(b[0], b[1]);
+    c.closePath();
+    c.fillStyle = darkFill;
+    c.fill();
+    c.beginPath();
+    c.moveTo(t[0], t[1]);
+    c.lineTo(l[0], l[1]);
+    c.lineTo(b[0], b[1]);
+    c.lineTo(rr[0], rr[1]);
+    c.closePath();
+    c.lineWidth = line(0.0055);
+    c.strokeStyle = gold;
+    c.stroke();
+    c.restore();
+  };
+
+  for (let i = 0; i < 8; i += 1) {
+    const a = (i / 8) * Math.PI * 2 - Math.PI / 2;
+    const long = i % 2 === 0;
+    star(a, long ? R * 0.632 : R * 0.435, long ? R * 0.052 : R * 0.040,
+      R * 0.052, 'rgba(255,250,244,0.96)', 'rgba(233,193,176,0.96)');
+  }
+
+  // 中心小环 + 八个小箭镞
+  circle(R * 0.056, line(0.0045), gold);
+  for (let i = 0; i < 8; i += 1) {
+    const a = (i / 8) * Math.PI * 2;
+    const rad = R * 0.085;
+    const s = R * 0.017;
+    c.save();
+    c.translate(R + Math.cos(a) * rad, R + Math.sin(a) * rad);
+    c.rotate(a);
+    c.beginPath();
+    c.moveTo(s, 0);
+    c.lineTo(-s * 0.4, -s * 0.7);
+    c.lineTo(-s * 0.4, s * 0.7);
+    c.closePath();
+    c.fillStyle = 'rgba(226,190,140,0.95)';
+    c.fill();
+    c.restore();
+  }
+
+  return {
+    map: toTexture(color.canvas, { srgb: true, aniso }),
+    roughnessMap: toTexture(rough.canvas, { aniso }),
+    normalMap: toTexture(heightToNormal(height.canvas, size, 1.6), { aniso }),
+  };
+}
+
 /* ---------------- 按世界坐标重写 UV ---------------- */
 
 /**
@@ -698,6 +880,7 @@ export function getTextures() {
     linen: linenSet(smallSize, 4),
     velvet: velvetSet(smallSize, 4),
     quilt: quiltSet(smallSize, 4),
+    rug: rugSet(low ? 512 : 1024, 4),
     low,
   };
   cache.buildMs = Math.round(performance.now() - t0);
@@ -708,7 +891,7 @@ export function getTextures() {
 export function setAnisotropy(max) {
   if (!cache) return;
   const sets = [cache.wood, cache.stone, cache.wall, cache.fabric,
-    cache.grain, cache.linen, cache.velvet, cache.quilt];
+    cache.grain, cache.linen, cache.velvet, cache.quilt, cache.rug];
   for (const set of sets) {
     for (const tex of [set.map, set.roughnessMap, set.normalMap]) {
       if (tex) tex.anisotropy = max;

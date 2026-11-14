@@ -58,7 +58,7 @@ export const PIECES = [
   { id: 'bed-chair',      room: 'bedroom', kind: 'deskchair',  x: 5.91, z: 4.53, w: 0.46, d: 0.46, h: 0.90, face: 'w' },
   { id: 'bed-wardrobe',   room: 'bedroom', kind: 'wardrobe',   x: 6.10, z: 6.52, w: 1.20, d: 0.60, h: 2.10, face: 's' },
   { id: 'bed-shelf',      room: 'bedroom', kind: 'shelf',      x: 4.90, z: 6.66, w: 0.90, d: 0.32, h: 1.86, face: 's' },
-  { id: 'bed-rug',        room: 'bedroom', kind: 'rugPlain',   x: 5.10, z: 5.70, w: 1.10, d: 1.10, h: 0.03, flat: true },
+  { id: 'bed-rug',        room: 'bedroom', kind: 'rugStar',    x: 5.10, z: 5.70, w: 1.10, d: 1.10, h: 0.03, flat: true },
 
   /* ── 厨房餐厅 ───────────────────────────────────────── */
   { id: 'kit-counter-n',  room: 'kitchen', kind: 'counter',   x: 4.885, z: 0.48, w: 2.67, d: 0.60, h: 0.90, face: 'n' },

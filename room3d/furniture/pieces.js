@@ -8,7 +8,8 @@
      · 不许超出 L.w × L.d，高度不许超过 L.h。
    ============================================================ */
 
-import { MAT, bx, cy, sp, ring, torus } from './lib.js';
+import * as THREE from 'three';
+import { MAT, bx, rbox, cy, sp, ring, torus } from './lib.js';
 
 const BOOKS = [MAT.bookA, MAT.bookB, MAT.bookC, MAT.bookD, MAT.bookE];
 
@@ -91,21 +92,21 @@ function tv(g, p, L) {
   }
 }
 
+/**
+ * 罗盘地毯。图案全部画在贴图里（textures/procedural.js 的 rugSet），
+ * 所以这里只要一片圆盘 + 一圈绒边：圆盘自带 0..1 的 UV，正好铺满整张图。
+ */
+function rugDisc(g, rad) {
+  cy(g, rad, rad, 0.018, MAT.rugEdge, 0, 0, 0, 64);
+  const disc = new THREE.Mesh(new THREE.CircleGeometry(rad - 0.002, 64), MAT.rug);
+  disc.rotation.x = -Math.PI / 2;
+  disc.position.y = 0.019;
+  disc.receiveShadow = true;
+  g.add(disc);
+}
+
 function rug(g, p, L) {
-  const { w, d } = L;
-  const rad = Math.min(w, d) / 2;
-  cy(g, rad, rad, 0.02, MAT.cream, 0, 0, 0, 48);
-  ring(g, rad - 0.16, rad - 0.10, MAT.rose, 0, 0.021, 0, 48);
-  ring(g, rad - 0.34, rad - 0.33, MAT.brass, 0, 0.022, 0, 48);
-  for (let i = 0; i < 8; i++) {                                  // 八芒星
-    const a = (i / 8) * Math.PI * 2;
-    const len = rad * 0.86;
-    const arm = bx(g, len, 0.006, 0.055 * (rad / 1.05), MAT.brass, 0, 0.018, 0);
-    arm.rotation.y = a;
-    arm.position.set(Math.cos(a) * len * 0.5, 0.021, -Math.sin(a) * len * 0.5);
-  }
-  cy(g, 0.10, 0.10, 0.01, MAT.brass, 0, 0.022, 0, 20);
-  sp(g, 0.05, MAT.rose, 0, 0.032, 0, 10);
+  rugDisc(g, Math.min(L.w, L.d) / 2);
 }
 
 function shelf(g, p, L, low) {
@@ -167,18 +168,58 @@ function plant(g, p, L) {
 
 function bed(g, p, L, low) {
   const { w, d } = L;
-  bx(g, w - 0.08, 0.06, d - 0.10, MAT.woodDark, 0, 0, 0.02);     // 底座
-  bx(g, w - 0.10, 0.24, d - 0.14, MAT.wood, 0, 0.06, 0.03);      // 床架
-  bx(g, w - 0.04, 0.26, d - 0.10, MAT.sheet, 0, 0.30, 0.03);     // 床垫
-  bx(g, w, 0.72, 0.08, MAT.wood, 0, 0.24, -(d / 2 - 0.04));      // 床头板
-  bx(g, w + 0.02, 0.03, 0.10, MAT.brass, 0, 0.96, -(d / 2 - 0.04));
-  bx(g, w - 0.02, 0.10, d * 0.60, MAT.duvet, 0, 0.54, 0.18);     // 被子
-  bx(g, w - 0.02, 0.11, 0.30, MAT.throw, 0, 0.54, d / 2 - 0.34); // 玫红搭毯
-  for (const s of [-1, 1]) {                                     // 枕头
-    bx(g, 0.60, 0.14, 0.34, MAT.pillow, s * 0.33, 0.56, -(d / 2 - 0.30));
+  const head = -(d / 2 - 0.04);          // 床头板所在 z
+  const mid = 0.02;                      // 整张床在本地坐标里的 z 偏移
+  const frameTop = 0.35;
+
+  // 床架：底座缩进一圈，留 6cm 的影缝，看起来是「架起来」而不是一块砖
+  bx(g, w - 0.16, 0.08, d - 0.18, MAT.woodDark, 0, 0.05, mid);
+  rbox(g, w - 0.06, 0.22, d - 0.08, 0.02, MAT.wood, 0, 0.13, mid);
+  // 床沿一道铜线
+  bx(g, w - 0.05, 0.012, d - 0.09, MAT.brass, 0, frameTop - 0.012, mid);
+
+  // 床头板：后仰 7°，顶上一道铜条 —— 直角贴墙的板子是最「板正」的部分
+  const hb = new THREE.Group();
+  hb.position.set(0, frameTop, head);
+  hb.rotation.x = 0.12;
+  g.add(hb);
+  rbox(hb, w - 0.04, 0.78, 0.07, 0.02, MAT.wood, 0, 0, 0.02);
+  bx(hb, w - 0.02, 0.028, 0.10, MAT.brass, 0, 0.78, 0.02);
+  for (const s of [-1, 1]) {
+    rbox(hb, 0.05, 0.60, 0.05, 0.015, MAT.woodPale, s * (w / 2 - 0.10), 0.10, 0.03);
   }
+
+  // 床垫：比床架宽一点、圆角 6cm，压进床架里
+  rbox(g, w - 0.02, 0.25, d - 0.14, 0.06, MAT.sheet, 0, frameTop - 0.01, mid);
+  const matTop = frameTop + 0.24;
+
+  // 被子：盖住下三分之二，两侧各垂 3cm；圆角 8cm 才像羽绒
+  const duvetZ = mid + 0.30;
+  rbox(g, w + 0.06, 0.17, d * 0.60, 0.08, MAT.duvet, 0, matTop - 0.02, duvetZ);
+  // 被头翻边：一道折回来的白边，比被面高一点点
+  rbox(g, w + 0.02, 0.035, 0.13, 0.016, MAT.sheet, 0, matTop + 0.135, duvetZ - d * 0.30 + 0.07);
+  // 被角折起：靠脚那一侧掀开一角，露出的白床单
+  rbox(g, w * 0.26, 0.04, 0.20, 0.02, MAT.sheet, -w * 0.34, matTop + 0.145, duvetZ + d * 0.25);
+
+  // 搭毯：横铺在脚端，垂下来一段
+  rbox(g, w + 0.08, 0.10, 0.34, 0.04, MAT.throw, 0, matTop + 0.15, duvetZ + d * 0.20);
+  rbox(g, w + 0.08, 0.30, 0.035, 0.017, MAT.throw, 0, matTop - 0.18, duvetZ + d * 0.20 + 0.17);
+
+  // 枕头：两只，圆角 + 往后仰 15° 靠在床头板上，左右各偏 4°
+  for (const s of [-1, 1]) {
+    const pil = rbox(g, w * 0.46, 0.17, 0.36, 0.075, MAT.pillow, 0, 0, 0);
+    pil.position.set(s * (w * 0.235), matTop + 0.14, head + 0.30);
+    pil.rotation.set(-0.26, 0, s * 0.06);
+  }
+
   if (low) return;
-  bx(g, 0.66, 0.02, 0.36, MAT.cushion, -0.36, 0.61, -(d / 2 - 0.28));  // 抱枕
+  // 抱枕：两只小方枕，斜靠在枕头上，一只歪一点
+  const cu1 = rbox(g, 0.36, 0.13, 0.36, 0.05, MAT.cushion, 0, 0, 0);
+  cu1.position.set(-w * 0.20, matTop + 0.30, head + 0.50);
+  cu1.rotation.set(-0.42, 0.22, 0.06);
+  const cu2 = rbox(g, 0.30, 0.11, 0.30, 0.045, MAT.cushion, 0, 0, 0);
+  cu2.position.set(w * 0.16, matTop + 0.28, head + 0.56);
+  cu2.rotation.set(-0.36, -0.30, -0.10);
 }
 
 function nightstand(g, p, L, low) {
@@ -475,26 +516,17 @@ function deskchair(g, p, L, low) {
   bx(g, w - 0.06, 0.05, 0.02, MAT.cream, 0, 0.885, -lz + 0.02);    // 搭在靠背上的毯
 }
 
-/* ---------------- 卧室素色圆毯 ---------------- */
+/* ---------------- 卧室罗盘圆毯 ---------------- */
 
-function rugPlain(g, p, L) {
-  const { w, d } = L;
-  const rad = Math.min(w, d) / 2;
-  cy(g, rad, rad, 0.02, MAT.cream2, 0, 0, 0, 48);
-  ring(g, rad - 0.09, rad - 0.05, MAT.rose, 0, 0.021, 0, 48);
-  ring(g, rad - 0.20, rad - 0.19, MAT.brass, 0, 0.022, 0, 48);
-  ring(g, rad * 0.52, rad * 0.50, MAT.brass, 0, 0.022, 0, 40);
-  for (let i = 0; i < 6; i++) {
-    const a = (i / 6) * Math.PI * 2;
-    sp(g, 0.022, MAT.rose, Math.cos(a) * rad * 0.30, 0.026, Math.sin(a) * rad * 0.30, 8);
-  }
+function rugStar(g, p, L) {
+  rugDisc(g, Math.min(L.w, L.d) / 2);
 }
 
 /* ---------------- 查表 ---------------- */
 
 export const BUILDERS = {
   sofa, coffee, tvUnit, tv, rug, shelf, plant,
-  bed, nightstand, lamp, wardrobe, desk, deskchair, rugPlain,
+  bed, nightstand, lamp, wardrobe, desk, deskchair, rugStar,
   counter, sink, hob, upper, fridge, dining, chair,
   vanity, mirror, toilet, shower,
   shoeCab, railing, patio,

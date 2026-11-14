@@ -8,7 +8,8 @@
    ============================================================ */
 
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { getTextures } from '../textures/procedural.js';
 
 /* ---------------- 材质 ---------------- */
@@ -57,6 +58,7 @@ const bedding = (name, color, set, normal, roughness = 1) => new THREE.MeshStand
 const LINEN = getTextures().linen;
 const VELVET = getTextures().velvet;
 const QUILT = getTextures().quilt;
+const RUG = getTextures().rug;
 
 export const MAT = {
   wood:      timber('wood', 0xa96b40, 0.92),
@@ -69,9 +71,12 @@ export const MAT = {
   fabricRose: cloth('fabric:rose', 0xb4506e),
   sheet:     bedding('sheet', 0xf8f3ec, LINEN, 0.3),
   pillow:    bedding('pillow', 0xfcf7f1, LINEN, 0.34),
-  duvet:     bedding('duvet', 0xf1eae0, QUILT, 0.85),
+  duvet:     bedding('duvet', 0xefe4d4, QUILT, 0.85),
   throw:     bedding('throw', 0xb4506e, VELVET, 0.55),
   cushion:   bedding('cushion', 0x8c3c56, VELVET, 0.55),
+  /** 罗盘地毯：图案直接画进贴图，所以不进 UV_SCALE（保留圆盘自带的 0..1） */
+  rug:       bedding('rug', 0xffffff, RUG, 0.45),
+  rugEdge:   std('rugEdge', 0xd9b3a8, 0.95),
   rose:      std('rose', 0xb4506e, 0.86),
   roseDeep:  std('roseDeep', 0x8c3c56, 0.86),
   ceramic:   std('ceramic', 0xf8f5f0, 0.22),
@@ -106,9 +111,22 @@ export function bx(parent, w, h, d, mat, x, y, z) {
   return shadowed(parent, m);
 }
 
+/**
+ * 圆角盒。床垫、被子、枕头这类「软」的东西必须用它 ——
+ * 直角盒子在光下一眼就是纸箱，圆角半径 3–7cm 就能读成布。
+ * RoundedBoxGeometry 是非索引的，用 mergeVertices 转回索引，
+ * 否则和 BoxGeometry 混在一起会让 mergeGeometries 失败。
+ */
+export function rbox(parent, w, h, d, r, mat, x, y, z, seg = 3) {
+  const radius = Math.min(r, Math.min(w, h, d) / 2 - 1e-4);
+  const geo = mergeVertices(new RoundedBoxGeometry(w, h, d, seg, radius));
+  const m = new THREE.Mesh(geo, mat);
+  m.position.set(x, y + h / 2, z);
+  return shadowed(parent, m);
+}
+
 /** 圆柱 / 圆台：y 是底面 */
-export function cy(parent, rTop, rBot, h, mat, x, y, z, seg = 12) {
-  const m = new THREE.Mesh(new THREE.CylinderGeometry(rTop, rBot, h, seg), mat);
+export function cy(parent, rTop, rBot, h, mat, x, y, z, seg = 12) {  const m = new THREE.Mesh(new THREE.CylinderGeometry(rTop, rBot, h, seg), mat);
   m.position.set(x, y + h / 2, z);
   return shadowed(parent, m);
 }
