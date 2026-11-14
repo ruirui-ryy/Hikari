@@ -1,0 +1,192 @@
+/* ============================================================
+   Hikari 的房间 · 骨架阶段样式
+   画布铺满视口；HUD 是叠加层，本身不吃指针事件。
+   ============================================================ */
+
+:root {
+  --ink: #f6ece2;
+  --dim: #b3a294;
+  --gold: #e8c48a;
+  --panel: rgba(26, 20, 18, 0.66);
+  --line: rgba(232, 196, 138, 0.26);
+  --pad: calc(14px + env(safe-area-inset-top)) calc(14px + env(safe-area-inset-right))
+         calc(14px + env(safe-area-inset-bottom)) calc(14px + env(safe-area-inset-left));
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+  background: #16120f;
+}
+
+body {
+  font-family: system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+  color: var(--ink);
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+}
+
+#scene {
+  position: fixed;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+
+/* ---------- HUD ---------- */
+
+#hud {
+  position: fixed;
+  inset: 0;
+  padding: var(--pad);
+  display: grid;
+  grid-template-columns: 1fr auto;
+  grid-template-rows: auto 1fr auto;
+  gap: 12px;
+  pointer-events: none;
+}
+
+.panel {
+  pointer-events: auto;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 12px 16px;
+  backdrop-filter: blur(12px) saturate(1.1);
+  -webkit-backdrop-filter: blur(12px) saturate(1.1);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.32);
+}
+
+#title-card {
+  grid-column: 1;
+  grid-row: 1;
+  justify-self: start;
+  max-width: 340px;
+}
+
+.eyebrow {
+  margin: 0 0 4px;
+  font-size: 10px;
+  letter-spacing: 0.22em;
+  color: var(--gold);
+  opacity: 0.85;
+}
+
+#title-card h1 {
+  margin: 0 0 6px;
+  font-size: 21px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.sub {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--dim);
+}
+
+.dim { opacity: 0.72; }
+
+#stat-card {
+  grid-column: 2;
+  grid-row: 1;
+  justify-self: end;
+  align-self: start;
+  font: 500 12px/1 ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace;
+  color: var(--dim);
+  padding: 10px 14px;
+  white-space: nowrap;
+}
+
+#stat-card b { color: var(--ink); font-weight: 600; }
+.sep { opacity: 0.5; margin: 0 6px; }
+
+#hint-card {
+  grid-column: 1;
+  grid-row: 3;
+  justify-self: start;
+  align-self: end;
+  font-size: 12px;
+  line-height: 1.9;
+}
+
+.hints { margin: 0; padding: 0; list-style: none; }
+.hints--touch { display: none; }
+
+kbd {
+  display: inline-block;
+  min-width: 2em;
+  padding: 1px 6px;
+  border-radius: 5px;
+  border: 1px solid var(--line);
+  background: rgba(232, 196, 138, 0.10);
+  color: var(--gold);
+  font: 500 11px/1.5 inherit;
+}
+
+/* ---------- 载入与报错 ---------- */
+
+#loading {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: #16120f;
+  color: var(--dim);
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  transition: opacity 0.35s ease;
+}
+
+#loading.gone { opacity: 0; pointer-events: none; }
+
+#error-banner {
+  position: fixed;
+  left: 50%;
+  bottom: calc(20px + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  max-width: min(560px, calc(100vw - 32px));
+  padding: 12px 16px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 120, 120, 0.45);
+  background: rgba(60, 18, 18, 0.92);
+  color: #ffd9d9;
+  font-size: 12px;
+  line-height: 1.6;
+  z-index: 10;
+}
+
+#error-banner[hidden] { display: none; }
+
+/* ---------- 触屏 ---------- */
+
+@media (hover: none) and (pointer: coarse) {
+  .hints--mouse { display: none; }
+  .hints--touch { display: block; }
+  #stat-card { font-size: 11px; padding: 8px 12px; }
+  #title-card { max-width: 260px; padding: 10px 14px; }
+  #title-card h1 { font-size: 18px; }
+  .sub { font-size: 11px; }
+}
+
+@media (max-width: 520px) {
+  #title-card .dim { display: none; }
+  #title-card { padding: 9px 12px; max-width: 200px; }
+  #title-card h1 { font-size: 16px; margin-bottom: 3px; }
+  .eyebrow { font-size: 9px; letter-spacing: 0.16em; margin-bottom: 2px; }
+  .sub { font-size: 10px; }
+  #stat-card { padding: 7px 10px; font-size: 10px; }
+  #hint-card { font-size: 11px; line-height: 1.8; padding: 9px 12px; }
+  kbd { font-size: 10px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #loading { transition: none; }
+}
