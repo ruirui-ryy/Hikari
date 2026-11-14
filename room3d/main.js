@@ -18,6 +18,7 @@ import { mergeByMaterial } from './furniture/lib.js';
 import { createSky } from './world/skybox.js';
 import { createRoomLights } from './light/room-lights.js';
 import { sample, formatClock, phaseName, wrapHours } from './light/daynight.js';
+import { getTextures, applyUVByMaterial, setAnisotropy } from './textures/procedural.js';
 
 /* ---------------- 1. 图纸常量 ---------------- */
 
@@ -32,14 +33,15 @@ const PLAN = {
 const O = PLAN.extWall;          // 套内偏移
 const H = PLAN.height;
 
-/** 六个区域，坐标是套内坐标（BRIEF 原值），tone 是这块地面的颜色 */
+/** 六个区域，坐标是套内坐标（BRIEF 原值）
+ *  floor: 'wood' | 'stone' 决定铺哪套程序化地面；tint 是给贴图叠的一层很淡的色偏 */
 const ROOMS = [
-  { id: 'balcony', name: '阳台',     x0: 0.00, z0: 0.00, x1: 3.30, z1: 1.55, tone: 0xb5aea4 },
-  { id: 'living',  name: '客厅',     x0: 0.00, z0: 1.55, x1: 3.30, z1: 4.35, tone: 0xb5794f },
-  { id: 'bath',    name: '卫生间',   x0: 0.00, z0: 4.35, x1: 1.90, z1: 6.64, tone: 0xd3cdc4 },
-  { id: 'entry',   name: '玄关',     x0: 1.90, z0: 4.35, x1: 3.30, z1: 6.64, tone: 0xc2b6ab },
-  { id: 'kitchen', name: '厨房餐厅', x0: 3.30, z0: 0.00, x1: 6.64, z1: 2.70, tone: 0xd8cfc6 },
-  { id: 'bedroom', name: '卧室',     x0: 3.30, z0: 2.70, x1: 6.64, z1: 6.64, tone: 0xae7048 },
+  { id: 'balcony', name: '阳台',     x0: 0.00, z0: 0.00, x1: 3.30, z1: 1.55, floor: 'stone', tint: 0xece6de },
+  { id: 'living',  name: '客厅',     x0: 0.00, z0: 1.55, x1: 3.30, z1: 4.35, floor: 'wood',  tint: 0xffffff },
+  { id: 'bath',    name: '卫生间',   x0: 0.00, z0: 4.35, x1: 1.90, z1: 6.64, floor: 'stone', tint: 0xf2f5f8 },
+  { id: 'entry',   name: '玄关',     x0: 1.90, z0: 4.35, x1: 3.30, z1: 6.64, floor: 'stone', tint: 0xf0e6da },
+  { id: 'kitchen', name: '厨房餐厅', x0: 3.30, z0: 0.00, x1: 6.64, z1: 2.70, floor: 'stone', tint: 0xfaf6f0 },
+  { id: 'bedroom', name: '卧室',     x0: 3.30, z0: 2.70, x1: 6.64, z1: 6.64, floor: 'wood',  tint: 0xf7ece2 },
 ];
 
 /* 墙：axis 是走向（x / z），at 是另一轴上的中心线（世界坐标）。
@@ -156,7 +158,18 @@ window.addEventListener('unhandledrejection', (e) => {
 
 /* ---------------- 3. 场景搭建 ---------------- */
 
-const matWall = new THREE.MeshStandardMaterial({ color: COLOR.wall, roughness: 0.94, metalness: 0 });
+const TEX = getTextures();
+
+const matWall = new THREE.MeshStandardMaterial({
+  name: 'wall',
+  color: COLOR.wall,
+  map: TEX.wall.map,
+  roughnessMap: TEX.wall.roughnessMap,
+  normalMap: TEX.wall.normalMap,
+  normalScale: new THREE.Vector2(0.25, 0.25),
+  roughness: 0.96,
+  metalness: 0,
+});
 const matFrame = new THREE.MeshStandardMaterial({ color: COLOR.frame, roughness: 0.38, metalness: 0.55 });
 const matDoor = new THREE.MeshStandardMaterial({ color: COLOR.door, roughness: 0.62, metalness: 0.05 });
 const matGlass = new THREE.MeshStandardMaterial({
@@ -166,11 +179,23 @@ const matGlass = new THREE.MeshStandardMaterial({
 const matSlab = new THREE.MeshStandardMaterial({ color: COLOR.slab, roughness: 0.9 });
 
 const floorMats = new Map();
-function floorMat(tone) {
-  let m = floorMats.get(tone);
+/** 地面材质按「铺法 + 色偏」缓存，同一种铺法只建一次材质 */
+function floorMat(kind, tint) {
+  const key = `${kind}|${tint}`;
+  let m = floorMats.get(key);
   if (!m) {
-    m = new THREE.MeshStandardMaterial({ color: tone, roughness: 0.72, metalness: 0.02 });
-    floorMats.set(tone, m);
+    const set = kind === 'wood' ? TEX.wood : TEX.stone;
+    m = new THREE.MeshStandardMaterial({
+      name: `floor:${kind}`,
+      color: tint,
+      map: set.map,
+      roughnessMap: set.roughnessMap,
+      normalMap: set.normalMap,
+      normalScale: new THREE.Vector2(0.5, 0.5),
+      roughness: 1,
+      metalness: 0.02,
+    });
+    floorMats.set(key, m);
   }
   return m;
 }
@@ -212,7 +237,7 @@ function buildFloors(scene) {
   for (const r of ROOMS) {
     const w = r.x1 - r.x0;
     const d = r.z1 - r.z0;
-    const patch = new THREE.Mesh(new THREE.PlaneGeometry(w, d), floorMat(r.tone));
+    const patch = new THREE.Mesh(new THREE.PlaneGeometry(w, d), floorMat(r.floor, r.tint));
     patch.rotation.x = -Math.PI / 2;
     patch.position.set(r.x0 + O + w / 2, 0.002, r.z0 + O + d / 2);
     patch.receiveShadow = true;
@@ -473,6 +498,7 @@ function boot() {
   /* ── 世界 ── */
   buildFloors(scene);
   mergeByMaterial(scene.getObjectByName('floors'));
+  applyUVByMaterial(scene.getObjectByName('floors'));
   const sky = createSky(scene);
 
   const exteriors = [];
@@ -482,6 +508,7 @@ function boot() {
     if (spec.out) {
       const g = buildWall(scene, spec);
       mergeByMaterial(g);
+      applyUVByMaterial(g);
       exteriors.push({ group: g, axis: spec.out.axis, dir: spec.out.dir, at: spec.at });
     } else {
       buildWall(interiorWalls, spec);
@@ -489,6 +516,9 @@ function boot() {
   }
   scene.add(interiorWalls);
   mergeByMaterial(interiorWalls);
+  applyUVByMaterial(interiorWalls);
+
+  setAnisotropy(renderer.capabilities.getMaxAnisotropy());
 
   const furniture = buildFurniture(scene, { low });
   buildLabels(scene);
@@ -706,6 +736,7 @@ function boot() {
       state: () => sunState,
     },
     sky,
+    textures: TEX,
     lights: roomLights.lamps.map((l) => l.light),
     stats: () => ({
       drawCalls: renderer.info.render.calls,

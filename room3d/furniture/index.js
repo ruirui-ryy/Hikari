@@ -12,6 +12,7 @@ import * as THREE from 'three';
 import { PIECES } from './layout.js';
 import { BUILDERS } from './pieces.js';
 import { mergeByMaterial } from './lib.js';
+import { applyUVByMaterial } from '../textures/procedural.js';
 
 /* face = 家具「背面」朝向哪面墙。规范建模是背面朝 -z（n），其余靠 Y 旋转。
    n=0、s=π、e=-π/2、w=+π/2 —— e/w 时局部 x/z 尺寸要互换。 */
@@ -68,6 +69,8 @@ export function buildFurniture(scene, { low = false } = {}) {
   }
 
   mergeByMaterial(root);
+  // 合并后再补 UV：此时几何已经是世界坐标，布料的经纬密度才能一致
+  applyUVByMaterial(root);
   scene.add(root);
   if (warnings.length) console.warn('[furniture]', warnings.join('；'));
 

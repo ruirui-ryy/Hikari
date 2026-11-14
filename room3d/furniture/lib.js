@@ -9,11 +9,25 @@
 
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { getTextures } from '../textures/procedural.js';
 
 /* ---------------- 材质 ---------------- */
 
 const std = (name, color, roughness, metalness = 0) =>
   new THREE.MeshStandardMaterial({ name, color, roughness, metalness });
+
+const FAB = getTextures().fabric;
+/** 布料：颜色贴图只是浅灰的织物底，真正的细节在法线和粗糙度上 */
+const cloth = (name, color) => new THREE.MeshStandardMaterial({
+  name,
+  color,
+  map: FAB.map,
+  roughnessMap: FAB.roughnessMap,
+  normalMap: FAB.normalMap,
+  normalScale: new THREE.Vector2(0.38, 0.38),
+  roughness: 1,
+  metalness: 0,
+});
 
 export const MAT = {
   wood:      std('wood', 0xa96b40, 0.62),
@@ -22,6 +36,8 @@ export const MAT = {
   brass:     std('brass', 0xe8c48a, 0.30, 0.72),
   cream:     std('cream', 0xf2e6da, 0.94),
   cream2:    std('cream2', 0xfbf4ec, 0.90),
+  fabric:    cloth('fabric', 0xe9ded1),
+  fabricRose: cloth('fabric:rose', 0xb4506e),
   rose:      std('rose', 0xb4506e, 0.86),
   roseDeep:  std('roseDeep', 0x8c3c56, 0.86),
   ceramic:   std('ceramic', 0xf8f5f0, 0.22),

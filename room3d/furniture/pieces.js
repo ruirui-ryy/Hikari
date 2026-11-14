@@ -22,21 +22,21 @@ function sofa(g, p, L, low) {
       bx(g, 0.05, 0.09, 0.05, MAT.brass, sx * (w / 2 - 0.06), 0, sz * (d / 2 - 0.07));
     }
   }
-  bx(g, w, 0.20, d - 0.06, MAT.cream, 0, 0.09, 0);                       // 座框
-  bx(g, w, h - 0.34, 0.16, MAT.cream, 0, 0.29, -(d / 2 - 0.08));         // 靠背
+  bx(g, w, 0.20, d - 0.06, MAT.fabric, 0, 0.09, 0);                       // 座框
+  bx(g, w, h - 0.34, 0.16, MAT.fabric, 0, 0.29, -(d / 2 - 0.08));         // 靠背
   for (const s of [-1, 1]) {                                            // 扶手
-    bx(g, 0.10, 0.26, d - 0.16, MAT.cream, s * (w / 2 - 0.05), 0.29, 0.02);
+    bx(g, 0.10, 0.26, d - 0.16, MAT.fabric, s * (w / 2 - 0.05), 0.29, 0.02);
   }
   // 坐垫两段
   const cw = w - 0.24;
   const cd = (d - 0.22) / 2 - 0.02;
   for (const s of [-1, 1]) {
-    bx(g, cw, 0.13, cd, MAT.cream2, 0, 0.29, s * (cd / 2 + 0.03));
+    bx(g, cw, 0.13, cd, MAT.fabric, 0, 0.29, s * (cd / 2 + 0.03));
   }
   // 靠垫（低画质省掉）
   if (!low) {
     for (const s of [-1, 1]) {
-      const q = bx(g, 0.12, 0.30, 0.30, MAT.rose, s * 0.20, 0.36, -(d / 2 - 0.22));
+      const q = bx(g, 0.12, 0.30, 0.30, MAT.fabricRose, s * 0.20, 0.36, -(d / 2 - 0.22));
       q.rotation.z = s * 0.24;
     }
   }
