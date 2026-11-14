@@ -15,6 +15,9 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { buildFurniture } from './furniture/index.js';
 import { mergeByMaterial } from './furniture/lib.js';
+import { createSky } from './world/skybox.js';
+import { createRoomLights } from './light/room-lights.js';
+import { sample, formatClock, phaseName, wrapHours } from './light/daynight.js';
 
 /* ---------------- 1. 图纸常量 ---------------- */
 
@@ -117,6 +120,11 @@ const el = {
   fps: document.getElementById('stat-fps'),
   draw: document.getElementById('stat-draw'),
   quality: document.getElementById('stat-quality'),
+  clock: document.getElementById('time-clock'),
+  phase: document.getElementById('time-phase'),
+  slider: document.getElementById('time-slider'),
+  auto: document.getElementById('time-auto'),
+  presets: document.getElementById('time-presets'),
 };
 
 /**
@@ -338,34 +346,6 @@ function buildLabels(scene) {
 }
 
 /** 天空穹顶：程序化竖向渐变，不依赖任何图片 */
-function buildSky(scene) {
-  const c = document.createElement('canvas');
-  c.width = 4;
-  c.height = 512;
-  const ctx = c.getContext('2d');
-  const grad = ctx.createLinearGradient(0, 0, 0, 512);
-  grad.addColorStop(0.00, '#2f6fb8');
-  grad.addColorStop(0.34, '#86b9e6');
-  grad.addColorStop(0.46, '#ffc6b4');
-  grad.addColorStop(0.495, '#ffe2d0');
-  grad.addColorStop(0.53, '#b99a80');
-  grad.addColorStop(1.00, '#6a5a4e');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 4, 512);
-
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-
-  const dome = new THREE.Mesh(
-    new THREE.SphereGeometry(60, 28, 18),
-    new THREE.MeshBasicMaterial({ map: tex, side: THREE.BackSide, fog: false, depthWrite: false }),
-  );
-  dome.position.set(PLAN.outer / 2, 0, PLAN.outer / 2);
-  dome.name = 'sky:dome';
-  scene.add(dome);
-  return dome;
-}
-
 /** 占位角色：胶囊躯干 + 球头 + 四段肢体。VRM 到位后由 character/proxy.js 整体替换 */
 function buildCharacter(scene) {
   const g = new THREE.Group();
@@ -434,8 +414,10 @@ function boot() {
   const camera = new THREE.PerspectiveCamera(HOME.fov, 1, 0.1, 200);
   camera.position.copy(HOME.pos);
 
-  /* ── 灯光：半球天光 + 一盏投影太阳 + 南向补光 + 室内暖点光 ── */
-  scene.add(new THREE.HemisphereLight(0xe8f2ff, 0x9d8266, 0.35));
+  /* ── 灯光：天光/太阳/补光由时间驱动，室内灯由 room-lights 管 ── */
+  const hemi = new THREE.HemisphereLight(0xdfeaff, 0x9d8266, 0.35);
+  hemi.name = 'light:hemi';
+  scene.add(hemi);
 
   const sun = new THREE.DirectionalLight(0xfff2de, 1.7);
   sun.position.set(1.6, 14.0, -7.2);
@@ -447,7 +429,7 @@ function boot() {
   sun.shadow.camera.top = 8.5;
   sun.shadow.camera.bottom = -8.5;
   sun.shadow.camera.near = 1;
-  sun.shadow.camera.far = 40;
+  sun.shadow.camera.far = 60;
   sun.shadow.bias = -0.0006;
   sun.shadow.normalBias = 0.03;
   sun.name = 'light:sun';
@@ -460,31 +442,17 @@ function boot() {
   bounce.name = 'light:bounce';
   scene.add(bounce, bounce.target);
 
-  const fillLiving = new THREE.PointLight(0xffd8ae, 2.4, 9, 2);
-  fillLiving.position.set(2.1, 2.38, 3.1);
-  fillLiving.name = 'light:living';
-  scene.add(fillLiving);
+  const roomLights = createRoomLights(scene);
 
-  const fillBedroom = new THREE.PointLight(0xffd0a4, 2.6, 8, 2);
-  fillBedroom.position.set(5.0, 2.34, 4.3);
-  fillBedroom.name = 'light:bedroom';
-  scene.add(fillBedroom);
-
-  const fillKitchen = new THREE.PointLight(0xfff0d6, 2.2, 8, 2);
-  fillKitchen.position.set(5.1, 2.4, 1.1);
-  fillKitchen.name = 'light:kitchen';
-  scene.add(fillKitchen);
-
-  // 卫生间没有窗，卧室南区（原走廊位置）离窗户远，各给一盏弱灯，免得整片死灰
-  const fillBath = new THREE.PointLight(0xeaf2ff, 1.3, 5, 2);
-  fillBath.position.set(0.95, 2.3, 5.5);
-  fillBath.name = 'light:bath';
-  scene.add(fillBath);
-
-  const fillBedroomSouth = new THREE.PointLight(0xffe9cc, 1.6, 6, 2);
-  fillBedroomSouth.position.set(4.9, 2.3, 6.0);
-  fillBedroomSouth.name = 'light:bedroom-south';
-  scene.add(fillBedroomSouth);
+  /* ── 时间：默认 09:30，自动走完一天需要 10 分钟 ── */
+  const params = new URLSearchParams(location.search);
+  const wantedHour = Number.parseFloat(params.get('time') ?? '');
+  const time = {
+    hours: Number.isFinite(wantedHour) ? wrapHours(wantedHour) : 9.5,
+    auto: params.get('auto') !== '0',
+    speed: 24 / 600,
+  };
+  let sunState = sample(time.hours);
 
   /* ── 画质 ── */
   let low = detectLowQuality();
@@ -492,8 +460,8 @@ function boot() {
     low = isLow;
     renderer.shadowMap.enabled = !isLow;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isLow ? 1 : 2));
-    sun.castShadow = !isLow;
-    fillLiving.intensity = isLow ? 1.9 : 2.4;
+    sun.castShadow = !isLow && sunState.sunIntensity > 0.05;
+    roomLights.setQuality(isLow);
     if (el.quality) el.quality.textContent = isLow ? '低画质' : '高画质';
     if (recompile) {
       scene.traverse((o) => {
@@ -503,9 +471,9 @@ function boot() {
   };
 
   /* ── 世界 ── */
-  buildSky(scene);
   buildFloors(scene);
   mergeByMaterial(scene.getObjectByName('floors'));
+  const sky = createSky(scene);
 
   const exteriors = [];
   const interiorWalls = new THREE.Group();
@@ -526,6 +494,68 @@ function boot() {
   buildLabels(scene);
   buildCharacter(scene);
   applyQuality(low);
+
+  /* ── 时间 → 光照 ── */
+  const sunDir = new THREE.Vector3();
+  let clockText = '';
+
+  function syncTimeUi(st) {
+    const text = formatClock(st.hours);
+    if (text !== clockText) {
+      clockText = text;
+      if (el.clock) el.clock.textContent = text;
+      if (el.phase) el.phase.textContent = phaseName(st.hours);
+    }
+    if (el.slider && Math.abs(Number(el.slider.value) - st.hours) > 0.0005) {
+      el.slider.value = String(st.hours);
+    }
+    if (el.auto) {
+      el.auto.dataset.on = time.auto ? '1' : '0';
+      el.auto.textContent = time.auto ? '自动' : '暂停';
+    }
+  }
+
+  function applyTime(hours, syncUi = true) {
+    time.hours = wrapHours(hours);
+    const st = sample(time.hours);
+    sunState = st;
+
+    sun.color.setHex(st.sunColor);
+    sun.intensity = st.sunIntensity;
+    sunDir.set(st.dir[0], st.dir[1], st.dir[2]);
+    sun.position.set(3.5 + sunDir.x * 26, sunDir.y * 26, 3.6 + sunDir.z * 26);
+    // 夜里关掉投影通道：省下来的开销刚好抵掉几盏室内灯
+    sun.castShadow = !low && st.sunIntensity > 0.05;
+
+    hemi.color.setHex(st.hemiSky);
+    hemi.groundColor.setHex(st.hemiGround);
+    hemi.intensity = st.hemiIntensity;
+    bounce.intensity = st.bounceIntensity;
+    renderer.toneMappingExposure = st.exposure;
+
+    sky.setState(st);
+    roomLights.setLevel(st.lamp);
+    scene.background.setHex(st.sky.mid);
+
+    if (syncUi) syncTimeUi(st);
+  }
+
+  el.slider?.addEventListener('input', () => {
+    time.auto = false;
+    applyTime(Number.parseFloat(el.slider.value));
+  });
+  el.presets?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-hour]');
+    if (!btn) return;
+    time.auto = false;
+    applyTime(Number.parseFloat(btn.dataset.hour));
+  });
+  el.auto?.addEventListener('click', () => {
+    time.auto = !time.auto;
+    syncTimeUi(sunState);
+  });
+
+  applyTime(time.hours);
 
   // 相机绕到哪一侧，就把那一侧的外墙收起来。不这么做的话，
   // 近处 2.75m 高的墙会把这个房间的地面完全挡住（房间进深只有 2.3~3.3m）。
@@ -602,6 +632,12 @@ function boot() {
       if (labels) labels.visible = labelsOn;
     }
     if (k === 'q') applyQuality(!low, true);
+    if (k === 't') {
+      time.auto = !time.auto;
+      syncTimeUi(sunState);
+    }
+    if (k === ',' || k === '<') applyTime(time.hours - 0.5);
+    if (k === '.' || k === '>') applyTime(time.hours + 0.5);
   });
 
   controls.addEventListener('start', () => { atHome = false; });
@@ -640,6 +676,8 @@ function boot() {
 
     clampTarget();
     updateExteriorWalls();
+    if (time.auto) applyTime(time.hours + dt * time.speed);
+    sky.update(dt);
     controls.update();
     renderer.render(scene, camera);
     requestAnimationFrame(tick);
@@ -661,6 +699,14 @@ function boot() {
     rooms: ROOMS,
     furniture,
     quality: () => (low ? 'low' : 'high'),
+    time: {
+      get hours() { return time.hours; },
+      get auto() { return time.auto; },
+      set: (h) => applyTime(h),
+      state: () => sunState,
+    },
+    sky,
+    lights: roomLights.lamps.map((l) => l.light),
     stats: () => ({
       drawCalls: renderer.info.render.calls,
       triangles: renderer.info.render.triangles,

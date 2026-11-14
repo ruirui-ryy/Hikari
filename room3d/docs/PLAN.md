@@ -130,10 +130,13 @@ z=6.64  └────┴─────┴────────────
 检查点：7 个划分的家具齐备，按真实米制建模。
 验证：测试断言每件家具 AABB 在房间内、底面贴地（y 偏移 0）、彼此不重叠；目视比例正常、不穿墙、不悬空。
 
-**P3 光照与昼夜（6 文件）**
-`light/daylight.js`、`light/room-lights.js`、`light/daynight.js`、`world/skybox.js`、`core/assets.js`。
-检查点：时间滑块 0–24h；晨/午/暮/夜四预设；日落色温变化；夜间室内灯亮、窗口透出柔光；窗外有远景塔和天空渐变。
-验证：切到 22:00 房间仍然看得清；60fps 不掉。
+**P3 光照与昼夜（已完成）**
+实际落地：`light/daynight.js`（纯函数，10 个测试）、`light/room-lights.js`、`world/skybox.js`、
+`tests/daynight.test.mjs`，以及 `main.js` / `index.html` / `style.css` 的接线。
+原计划的 `light/daylight.js`、`core/assets.js` 没有单独成文件：天光参数都在 `daynight.js` 的
+`sample()` 里一次返回，没有额外资源要加载。
+检查点：时间滑块 0–24h；晨/午/暮/夜四预设；日落色温变化；夜间室内灯亮；窗外有远景塔和天空渐变。
+验证：22:00 六区都看得清；桌面 180fps；夜间 draw call 65（白天 103–108），低画质 64。
 
 **P4 角色与行走（6 文件）**
 `character/character.js`、`proxy.js`、`nav.js`、`behavior.js`、`tests/nav.test.mjs`。

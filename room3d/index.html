@@ -35,11 +35,13 @@
       <li><kbd>滚轮</kbd> 拉近 / 拉远</li>
       <li><kbd>右键拖动</kbd> 平移</li>
       <li><kbd>1</kbd> 俯视 <kbd>2</kbd> 斜视 <kbd>3</kbd> 室内 <kbd>L</kbd> 标签</li>
+      <li><kbd>,</kbd> <kbd>.</kbd> 拨时间 <kbd>T</kbd> 自动昼夜</li>
     </ul>
     <ul class="hints hints--touch">
       <li><kbd>单指拖动</kbd> 旋转视角</li>
       <li><kbd>双指捏合</kbd> 缩放</li>
       <li><kbd>双指拖动</kbd> 平移</li>
+      <li>下方滑杆调时刻</li>
     </ul>
   </div>
 
@@ -49,6 +51,22 @@
     <span><b id="stat-draw">–</b> draw</span>
     <span class="sep">·</span>
     <span id="stat-quality" class="tag">高画质</span>
+  </div>
+
+  <div class="panel" id="time-card">
+    <div class="time-head">
+      <span class="time-clock" id="time-clock">09:30</span>
+      <span class="time-phase" id="time-phase">清晨</span>
+      <button class="time-auto" id="time-auto" type="button" data-on="1">自动</button>
+    </div>
+    <input id="time-slider" class="time-slider" type="range" min="0" max="24" step="0.05" value="9.5"
+           aria-label="时间（0 到 24 小时）">
+    <div class="time-presets" id="time-presets">
+      <button type="button" data-hour="6.5">晨</button>
+      <button type="button" data-hour="12.5">午</button>
+      <button type="button" data-hour="18.2">暮</button>
+      <button type="button" data-hour="22.5">夜</button>
+    </div>
   </div>
 </div>
 
