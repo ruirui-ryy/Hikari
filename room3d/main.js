@@ -29,15 +29,14 @@ const PLAN = {
 const O = PLAN.extWall;          // 套内偏移
 const H = PLAN.height;
 
-/** 七个区域，坐标是套内坐标（BRIEF 原值），tone 是这块地面的颜色 */
+/** 六个区域，坐标是套内坐标（BRIEF 原值），tone 是这块地面的颜色 */
 const ROOMS = [
   { id: 'balcony', name: '阳台',     x0: 0.00, z0: 0.00, x1: 3.30, z1: 1.55, tone: 0xb5aea4 },
   { id: 'living',  name: '客厅',     x0: 0.00, z0: 1.55, x1: 3.30, z1: 4.35, tone: 0xb5794f },
   { id: 'bath',    name: '卫生间',   x0: 0.00, z0: 4.35, x1: 1.90, z1: 6.64, tone: 0xd3cdc4 },
   { id: 'entry',   name: '玄关',     x0: 1.90, z0: 4.35, x1: 3.30, z1: 6.64, tone: 0xc2b6ab },
   { id: 'kitchen', name: '厨房餐厅', x0: 3.30, z0: 0.00, x1: 6.64, z1: 2.70, tone: 0xd8cfc6 },
-  { id: 'bedroom', name: '卧室',     x0: 3.30, z0: 2.70, x1: 6.64, z1: 5.64, tone: 0xae7048 },
-  { id: 'hall',    name: '走廊',     x0: 3.30, z0: 5.64, x1: 6.64, z1: 6.64, tone: 0xc2b6ab },
+  { id: 'bedroom', name: '卧室',     x0: 3.30, z0: 2.70, x1: 6.64, z1: 6.64, tone: 0xae7048 },
 ];
 
 /* 墙：axis 是走向（x / z），at 是另一轴上的中心线（世界坐标）。
@@ -77,13 +76,9 @@ const WALLS = [
   { axis: 'z', at: 2.08, from: 4.53, to: 6.82, t: PLAN.part, openings: [
     { from: 5.35, to: 6.25, bottom: 0, top: PLAN.doorTop, kind: 'open' },  // 卫生间门洞
   ] },
-  // 卧室 / 走廊
-  { axis: 'x', at: 5.82, from: 3.48, to: 6.82, t: PLAN.part, openings: [
-    { from: 3.75, to: 4.65, bottom: 0, top: PLAN.doorTop, kind: 'open' },  // 卧室门洞
-  ] },
-  // 玄关 / 走廊
-  { axis: 'z', at: 3.48, from: 5.82, to: 6.82, t: PLAN.part, openings: [
-    { from: 5.90, to: 6.80, bottom: 0, top: PLAN.doorTop, kind: 'open' },  // 过道洞口
+  // 玄关 / 卧室：走廊并入卧室后，这道墙补成 z 4.53–6.82 一整道，门开在靠南一段
+  { axis: 'z', at: 3.48, from: 4.53, to: 6.82, t: PLAN.part, openings: [
+    { from: 5.72, to: 6.52, bottom: 0, top: PLAN.doorTop, kind: 'open' },  // 卧室门洞
   ] },
 ];
 
@@ -480,16 +475,16 @@ function boot() {
   fillKitchen.name = 'light:kitchen';
   scene.add(fillKitchen);
 
-  // 卫生间与玄关走廊没有窗，各给一盏弱灯，免得整片死灰
+  // 卫生间没有窗，卧室南区（原走廊位置）离窗户远，各给一盏弱灯，免得整片死灰
   const fillBath = new THREE.PointLight(0xeaf2ff, 1.3, 5, 2);
   fillBath.position.set(0.95, 2.3, 5.5);
   fillBath.name = 'light:bath';
   scene.add(fillBath);
 
-  const fillHall = new THREE.PointLight(0xffe9cc, 1.5, 6, 2);
-  fillHall.position.set(4.6, 2.3, 6.2);
-  fillHall.name = 'light:hall';
-  scene.add(fillHall);
+  const fillBedroomSouth = new THREE.PointLight(0xffe9cc, 1.6, 6, 2);
+  fillBedroomSouth.position.set(4.9, 2.3, 6.0);
+  fillBedroomSouth.name = 'light:bedroom-south';
+  scene.add(fillBedroomSouth);
 
   /* ── 画质 ── */
   let low = detectLowQuality();
