@@ -1,0 +1,114 @@
+--- a/skills/avatar-weight-transfer/scripts/from_guide.py
++++ b/skills/avatar-weight-transfer/scripts/from_guide.py
+@@ -115,12 +115,22 @@
+     return target,dict(mapped_joints=len(direct),max_joint_error_m=error,donor_scale=scale)
+ 
+ 
++def verify_source_stamp(p):
++    stamp=[[role,a['sha256'],a['normalization'],p['placements']['head' if role=='head_neutral' else role]]
++           for role in ('body','head_neutral') for a in p['assets'] if a['role']==role]
++    saved_stamp, separator, saved_subparts = p['rigGuide']['sourceStamp'].partition('|')
++    subparts = [[a['path'], s['id'], s['mesh'], s['pivot'], p['placements'][s['id']]]
++                for a in p['assets'] if a['role'] != 'hair' for s in a.get('subparts', [])]
++    if (json.loads(saved_stamp) != stamp or
++        (subparts and (not separator or json.loads(saved_subparts) != subparts)) or
++        (not subparts and separator)):
++        raise ValueError('Original parts or independent placements changed after bone import')
++
++
+ def prepare(config):
+     path=Path(config['project']).resolve();p=json.loads(path.read_text(encoding='utf-8'))
+     if p['mode']!='parts' or not p.get('rigGuide'):raise ValueError('Use the original-parts project with a bone guide')
+-    stamp=[[role,a['sha256'],a['normalization'],p['placements']['head' if role=='head_neutral' else role]]
+-           for role in ('body','head_neutral') for a in p['assets'] if a['role']==role]
+-    if json.loads(p['rigGuide']['sourceStamp'])!=stamp:raise ValueError('Original parts changed after bone import')
++    verify_source_stamp(p)
+     out=transfer.output_directory(config,'prepare')
+     # Keep factory-startup cube/camera and any caller scene out of the work file.
+     # Existing datablocks remain intact in their original scene.
+--- a/skills/avatar-weight-transfer/scripts/body_finish.py
++++ b/skills/avatar-weight-transfer/scripts/body_finish.py
+@@ -20,6 +20,28 @@
+ 
+ def weights(obj):
+     return [{obj.vertex_groups[g.group].name: g.weight for g in v.groups} for v in obj.data.vertices]
++
++
++def head_shape_snapshot(obj, head_name):
++    """Preserve existing neutral facial keys only on a rigid head attachment."""
++    keys = obj.data.shape_keys
++    if (obj.get('charakitRole') != 'head_neutral' or not keys.use_relative or
++        keys.animation_data or any(abs(k.value) > 1e-8 for k in list(keys.key_blocks)[1:])):
++        raise ValueError('Only neutral, unanimated head expressions can be preserved: ' + obj.name)
++    if any(abs(row.get(head_name, 0) - 1) > 1e-6 or
++           any(name != head_name and weight > 1e-8 for name, weight in row.items())
++           for row in weights(obj)):
++        raise ValueError('Facial expressions require a rigid head attachment: ' + obj.name)
++    return [(k.name, [v.co.copy() for v in k.data]) for k in keys.key_blocks]
++
++
++def verify_head_shapes(obj, snapshot):
++    keys = obj.data.shape_keys
++    if not keys or [k.name for k in keys.key_blocks] != [name for name, _ in snapshot]:
++        raise ValueError('Facial expression list changed: ' + obj.name)
++    for key, (_, coordinates) in zip(keys.key_blocks, snapshot):
++        if len(key.data) != len(coordinates) or any((v.co - co).length > 1e-8 for v, co in zip(key.data, coordinates)):
++            raise ValueError('Facial expression geometry changed: ' + obj.name)
+ 
+ 
+ def hand_weights(rig, bodies, mapping):
+@@ -111,19 +133,25 @@
+     linked = {o for o in bpy.context.scene.objects if o.type=='MESH' and o.find_armature()==rig}
+     if linked != set(meshes) or not set(bodies)<=linked:
+         raise ValueError('List every bound mesh before changing rest pose')
+-    for obj in meshes:
+-        if obj.data.shape_keys or obj.data.users!=1:
++    transfer=load('body_landmarks',Path(__file__).with_name('transfer.py'))
++    mapping=transfer.human_map(rig)
++    shaped_heads={}
++    for obj in meshes:
++        if obj.data.users!=1:
+             raise ValueError('Fresh neutral body meshes required: '+obj.name)
++        if obj.data.shape_keys:
++            if obj in bodies or 'head' not in mapping:
++                raise ValueError('Body shape keys require a preserving workflow: ' + obj.name)
++            shaped_heads[obj.name]=head_shape_snapshot(obj,mapping['head'])
+         mods=[m for m in obj.modifiers if m.show_viewport]
+         if len(mods)!=1 or mods[0].type!='ARMATURE' or mods[0].object!=rig or mods[0].vertex_group or mods[0].use_deform_preserve_volume:
+             raise ValueError('Expected one unmasked linear Armature modifier: '+obj.name)
+-    transfer=load('body_landmarks',Path(__file__).with_name('transfer.py'))
+-    mapping=transfer.human_map(rig)
+     required=['hips','head']+[s+p for s in ('left','right') for p in ('UpperArm','LowerArm','Hand','UpperLeg','LowerLeg','Foot','Toes')]
+     required += [s+f.title()+str(i) for s in ('left','right') for f in ('thumb','index','middle','ring','little') for i in (1,2,3)]
+     if any(n not in mapping for n in required):
+         raise ValueError('Map the complete body and finger skeleton before finishing')
+     rig.data.pose_position='POSE'
++    head_pose=rig.pose.bones[mapping['head']].matrix.copy()
+     bpy.context.view_layer.update()
+     auto=hand_weights(rig,bodies,mapping)
+     origin,x,up,forward,height=transfer.frame(rig,mapping)
+@@ -184,6 +212,8 @@
+         leg_report[side]=dict(inwardM=amount,requestedInwardM=move)
+     # Only Armature deformation is active; bake evaluated positions with topology,
+     # UV, material assignment and weights unchanged. No modifier is removed.
++    if shaped_heads and any(abs(rig.pose.bones[mapping['head']].matrix[i][j]-head_pose[i][j])>1e-6 for i in range(4) for j in range(4)):
++        raise ValueError('Rest adjustment moved a head carrying facial expressions')
+     bpy.context.view_layer.update();deps=bpy.context.evaluated_depsgraph_get();baked={}
+     for obj in meshes:
+         ev=obj.evaluated_get(deps);mesh=ev.to_mesh()
+@@ -198,6 +228,9 @@
+     bpy.ops.object.select_all(action='DESELECT');rig.select_set(True);bpy.context.view_layer.objects.active=rig
+     bpy.ops.object.mode_set(mode='POSE');bpy.ops.pose.select_all(action='SELECT');bpy.ops.pose.armature_apply(selected=False);bpy.ops.object.mode_set(mode='OBJECT')
+     for obj in meshes:
++        if obj.name in shaped_heads:
++            verify_head_shapes(obj,shaped_heads[obj.name])
++            continue
+         for v,co in zip(obj.data.vertices,baked[obj.name]):v.co=co
+         obj.data.update()
+     bpy.context.view_layer.update();deps=bpy.context.evaluated_depsgraph_get();error=0
+@@ -207,4 +240,4 @@
+     if error>1e-5:
+         raise ValueError('Rest bake changed evaluated appearance')
+     rig['charakit_body_finished_v1']=True
+-    return dict(autoWeights=auto,feet=leg_report,footClearanceM=gap,measuredFootGapM=actual_gap,restBakeErrorM=error)
++    return dict(autoWeights=auto,feet=leg_report,footClearanceM=gap,measuredFootGapM=actual_gap,restBakeErrorM=error,preservedHeadExpressions={name:len(keys)-1 for name,keys in shaped_heads.items()})
