@@ -16,7 +16,7 @@ async function api(path,options={}){
   return data;
 }
 function setOnline(online){state.online=online;$('#offline').classList.toggle('hidden',online);if(!online){$('#agent-status').className='status off';$('#agent-status span').textContent='主机离线'}}
-function showLogin(){$('#workspace').classList.add('hidden');$('#login').classList.remove('hidden')}
+function showLogin(){$('#workspace').classList.add('hidden');$('#login').classList.remove('hidden');if(typeof resetWork==='function')resetWork()}
 function markdown(text){
   // Preserve TeX delimiters while Markdown handles ordinary text.
   const math=[];text=text.replace(/\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\\\([\s\S]+?\\\)|(?<!\$)\$[^\n$]+\$(?!\$)/g,m=>{math.push(m);return `HIKARIMATHPLACEHOLDER${math.length-1}END`});
@@ -42,7 +42,7 @@ async function selectChat(id){state.chat=id;state.snapshot='';localStorage.setIt
 async function newChat(){const c=await api('/chats',{method:'POST',body:{title:'新对话'}});await loadChats();await selectChat(c.id)}
 $('#new-chat').onclick=()=>newChat().catch(e=>toast(e.message));
 $$('#nav button').forEach(b=>b.onclick=()=>switchView(b.dataset.view).catch(e=>toast(e.message)));
-async function switchView(view){state.view=view;$$('.view').forEach(el=>el.classList.toggle('hidden',el.id!=='view-'+view));$$('#nav button').forEach(b=>b.classList.toggle('selected',b.dataset.view===view));$('#page-title').textContent={chat:'对话',library:'资料库',memory:'长期记忆',settings:'设置',email:'邮件'}[view];if(view==='chat')await loadChat();if(view==='library')await loadLibrarySection();if(view==='memory')await loadNoteList();if(view==='settings')await loadSettings();if(view==='email')await loadEmail()}
+async function switchView(view){state.view=view;$$('.view').forEach(el=>el.classList.toggle('hidden',el.id!=='view-'+view));$$('#nav button').forEach(b=>b.classList.toggle('selected',b.dataset.view===view));$('#page-title').textContent={chat:'对话',work:'工作模式',library:'资料库',memory:'长期记忆',settings:'设置',email:'邮件'}[view];if(view==='chat')await loadChat();if(view==='work')await openWork();if(view==='library')await loadLibrarySection();if(view==='memory')await loadNoteList();if(view==='settings')await loadSettings();if(view==='email')await loadEmail()}
 function loadLibrarySection(){
   return state.librarySection==='images'?loadImages():loadLibrary();
 }
@@ -97,16 +97,16 @@ function chatPicker(){modal('你的对话',`<button id="modal-new-chat" class="p
 $('#chat-title').style.cursor='pointer';$('#chat-title').onclick=chatPicker;
 $('#composer').onsubmit=async e=>{
   e.preventDefault();
-  const text=$('#prompt').value.trim(), effort=$('#effort').value;
+  const text=$('#prompt').value.trim();
   if(!text)return;
   $('#send').disabled=true;
   try{
     if(!state.chat)await newChat();
     const pending=JSON.parse(sessionStorage.getItem('hikari-pending')||'null');
-    const retry=pending&&pending.chat===state.chat&&pending.content===text&&(pending.effort||'')===effort;
+    const retry=pending&&pending.chat===state.chat&&pending.content===text&&!pending.effort;
     const requestId=retry?pending.id:crypto.randomUUID();
-    sessionStorage.setItem('hikari-pending',JSON.stringify({chat:state.chat,content:text,effort,id:requestId}));
-    await api('/chats/'+state.chat+'/messages',{method:'POST',body:{content:text,effort,request_id:requestId}});
+    sessionStorage.setItem('hikari-pending',JSON.stringify({chat:state.chat,content:text,id:requestId}));
+    await api('/chats/'+state.chat+'/messages',{method:'POST',body:{content:text,request_id:requestId}});
     sessionStorage.removeItem('hikari-pending');$('#prompt').value='';
     await loadChats();await loadChat();window.scrollTo({top:document.body.scrollHeight,behavior:'smooth'});
   }catch(e){toast(e.message)}finally{$('#send').disabled=false}
@@ -114,7 +114,7 @@ $('#composer').onsubmit=async e=>{
 $('#prompt').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&window.innerWidth>600){e.preventDefault();$('#composer').requestSubmit()}});
 $('#chat-options').onclick=async()=>{if(!state.chat)await newChat();const c=state.chats.find(c=>c.id===state.chat)||{title:'新对话',scope:''};const docs=await api('/documents');const scopes=[...new Set(docs.filter(d=>d.status!=='deleted').flatMap(d=>[d.path,...d.path.split('/').slice(0,-1).map((_,i)=>d.path.split('/').slice(0,i+1).join('/'))]))];modal('对话设置',`<form id="chat-edit"><label>名称<input name="title" value="${esc(c.title)}" maxlength="100" required></label><label>资料范围<input name="scope" list="scope-options" value="${esc(c.scope)}" placeholder="留空搜索全库；填写完整课程目录或文件路径"></label><datalist id="scope-options">${scopes.map(s=>`<option value="${esc(s)}">`).join('')}</datalist><p class="notice">范围用于此后发送的消息；已经排队的任务保留原范围。</p><button class="primary">保存</button></form>`);$('#chat-edit').onsubmit=async e=>{e.preventDefault();try{await api('/chats/'+state.chat,{method:'PUT',body:Object.fromEntries(new FormData(e.target))});$('#modal').close();await loadChats();state.snapshot='';await loadChat()}catch(e){toast(e.message)}}};
 $('#delete-chat').onclick=async()=>{if(!state.chat||!confirm('删除此聊天？已形成的长期记忆仍然保留。'))return;try{await api('/chats/'+state.chat,{method:'DELETE'});state.chat=null;state.snapshot='';localStorage.removeItem('hikari-chat');await loadChats();await loadChat()}catch(e){toast(e.message)}};
-async function poll(){if($('#workspace').classList.contains('hidden'))return;try{const s=await api('/status');const busy=s.agent.status!=='idle';$('#email-badge').textContent=s.email?.pending?' '+s.email.pending:'';if(state.view==='email')await loadEmail();$('#agent-status').className='status'+(busy?' busy':'');$('#agent-status span').textContent=(statuses[s.agent.status]||s.agent.status)+(s.queued?` · ${s.queued} 条排队`:'');$('#index-status').textContent=s.index_error|| (s.indexing?'正在检查与更新索引':'最近检查：'+date(s.last_scan));if(state.view==='chat')await loadChat();if(state.view==='library'&&state.librarySection==='documents'&&s.indexing!==poll.wasIndexing)await loadLibrary();poll.wasIndexing=s.indexing}catch(e){if(state.online)toast(e.message)}}
+async function poll(){if($('#workspace').classList.contains('hidden'))return;try{const s=await api('/status');const busy=s.agent.status!=='idle';$('#email-badge').textContent=s.email?.pending?' '+s.email.pending:'';if(state.view==='email')await loadEmail();$('#agent-status').className='status'+(busy?' busy':'');$('#agent-status span').textContent=(statuses[s.agent.status]||s.agent.status)+(s.queued?` · ${s.queued} 条排队`:'');$('#index-status').textContent=s.index_error|| (s.indexing?'正在检查与更新索引':'最近检查：'+date(s.last_scan));if(state.view==='chat')await loadChat();if(state.view==='work')await loadWork();if(state.view==='library'&&state.librarySection==='documents'&&s.indexing!==poll.wasIndexing)await loadLibrary();poll.wasIndexing=s.indexing}catch(e){if(state.online)toast(e.message)}}
 function libraryTree(docs){
   const root={folders:new Map(),files:[],count:0};
   for(const doc of docs){
