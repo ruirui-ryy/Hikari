@@ -18,6 +18,8 @@ NODE_LIMITS = {'direct': 1, 'low': 3, 'high': 5}
 STAGE_TOOL_LIMIT = 6
 SOURCE_MARKER = re.compile(r'\[\[source:([^\]]+)\]\]')
 SOURCE_URL_EXAMPLE = re.compile(r'(?<![\w/])/?api/sources/(?:\.{3}|…|:id|\{(?:id|eid|source_id)\})(?![\w/])', re.I)
+SOURCE_MARKER_EXAMPLE = re.compile(r'\[\[(source|memory|image):(?:\.{3}|…)\]\]')
+SOURCE_MARKER_NAMES = {'source': '资料引用标记', 'memory': '记忆引用标记', 'image': '图片引用标记'}
 READ_TOOLS = [tool for tool in TOOLS if tool['function']['name'] in {'catalog', 'search', 'read'}]
 READ_NAMES = {tool['function']['name'] for tool in READ_TOOLS}
 TOKEN_FIELDS = ('prompt_tokens', 'completion_tokens', 'total_tokens',
@@ -287,7 +289,8 @@ class Research:
             return ''.join(markers)
 
         # A symbolic route may occur in technical documentation. It is prose, not a source reference.
-        answer = SOURCE_URL_EXAMPLE.sub('历史来源链接', SOURCE_MARKER.sub(resolve, result.answer))
+        answer = SOURCE_MARKER_EXAMPLE.sub(lambda match: SOURCE_MARKER_NAMES[match[1]], result.answer)
+        answer = SOURCE_URL_EXAMPLE.sub('历史来源链接', SOURCE_MARKER.sub(resolve, answer))
         try:
             self.agent.validate_source_links(answer, self.tid, evidence)
         except ValueError as exc:

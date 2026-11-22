@@ -241,10 +241,12 @@ def test_unresolved_citation_is_visible_and_not_published_as_evidence(trial):
         if len(tools) > 1 and len(messages) == 2:
             return dict(role='assistant', tool_calls=[dict(id='read-doc', type='function',
                         function=dict(name='read', arguments=json.dumps(dict(doc=doc, position=1))))])
-        return response(dict(answer='旧答复中的 `/api/sources/...`。支持 [[source:n0-1]]；待查 [[source:n0-99]]', unresolved=[]))
+        return response(dict(answer='旧答复中的 `/api/sources/...`、`[[memory:...]]`。支持 [[source:n0-1]]；待查 [[source:n0-99]]',
+                             unresolved=[]))
 
     answer = run(app, tid, model)
     assert answer.count('/api/sources/') == 2
     assert '此处依据待核对' in answer and 'n0-99' not in answer
     assert '历史来源链接' in answer and '/api/sources/...' not in answer
+    assert '记忆引用标记' in answer and '[[memory:...]]' not in answer
     assert '1 处引用' in tree(tid)['unresolved'][0]
