@@ -1,17 +1,17 @@
 import json
 import time
+import zipfile
 
 import pytest
 from fastapi.testclient import TestClient
 
 from hikari.app import create_app
 from hikari.core import password_hash
-from hikari import research
+from hikari import research, work
 
 
 @pytest.fixture
-def trial(tmp_path, monkeypatch):
-    monkeypatch.setattr(research, 'ROOT', tmp_path)
+def trial(tmp_path):
     app = create_app(tmp_path / 'app', background=False)
     app.state.cfg.save({'username': 'owner', 'password': password_hash('isolated-password'),
                         'api_key': 'fixture-secret'})
@@ -29,8 +29,8 @@ def enqueue(client, effort='high'):
     return cid, response.json()['id'], payload
 
 
-def tree(tid):
-    path = research.ROOT / 'local' / 'research' / tid / 'tree.json'
+def tree(app, tid):
+    path = app.state.cfg.home / 'workspace' / tid / 'tree.json'
     return json.loads(path.read_text(encoding='utf-8'))
 
 
@@ -70,7 +70,7 @@ def test_search_tree(trial, effort, comparison, accepted, parents, best):
         assert {tool['function']['name'] for tool in tools} == {'catalog', 'search', 'read', 'submit_result'}
         data = json.loads(messages[1]['content'])
         assert data['criteria'] == '核对证据和限制'
-        snapshot = tree(tid)
+        snapshot = tree(app, tid)
         if 'direction' in data:
             assert 'Solver' in messages[0]['content']
             node_id = f'n{sum(role == "solver" for role in seen)}'
@@ -90,7 +90,7 @@ def test_search_tree(trial, effort, comparison, accepted, parents, best):
         return response(review(ids, comparison=comparison if ids[-1] == 'n3' else 'improved', accepted=accepted))
 
     assert run(app, tid, model) == best
-    saved = tree(tid)
+    saved = tree(app, tid)
     assert [node['parent'] for node in saved['nodes']] == parents
     assert saved['best_node'] == best
     assert saved['usage']['calls'] == len(seen)
@@ -139,7 +139,7 @@ def test_time_budget_returns_best_and_preserves_usage(trial, monkeypatch):
         return response(dict(answer='根答案', unresolved=[]))
 
     assert run(app, tid, model) == '根答案'
-    saved = tree(tid)
+    saved = tree(app, tid)
     assert saved['stop_reason'] == 'time_budget'
     assert saved['usage']['calls'] == 2 and saved['usage']['missing_usage_calls'] == 1
 
@@ -158,7 +158,7 @@ def test_invalid_submission_gets_one_structured_correction(trial):
                     function=dict(name='submit_result', arguments=json.dumps(result)))])
 
     assert run(app, tid, model) == '修正后的答复'
-    assert tree(tid)['usage']['calls'] == 2
+    assert tree(app, tid)['usage']['calls'] == 2
 
 
 def test_read_versions_and_reviewer_has_own_evidence(trial):
@@ -184,7 +184,7 @@ def test_read_versions_and_reviewer_has_own_evidence(trial):
         return response(dict(answer='限定条件 ' + read['citation'], unresolved=[]))
 
     answer = run(app, tid, model)
-    saved = tree(tid)
+    saved = tree(app, tid)
     source = saved['nodes'][1]['sources'][0]
     assert '/api/sources/' + source['id'] in answer and source['position'] == 1
     assert source['version'] == saved['reviews'][0]['sources'][0]['version']
@@ -200,7 +200,7 @@ def test_candidate_cannot_publish_another_nodes_source(trial, monkeypatch):
     monkeypatch.setattr(app.state.library, 'current', lambda *_: True)
     with pytest.raises(ValueError, match='本节点'):
         run(app, tid, lambda *_: response(dict(answer='[[source:old]]', unresolved=[])))
-    assert tree(tid)['status'] == 'failed'
+    assert tree(app, tid)['status'] == 'failed'
     assert not app.state.db.one("SELECT id FROM messages WHERE task=? AND role='assistant'", (tid,))
 
 
@@ -226,7 +226,7 @@ def test_research_rejects_a_version_changed_after_read(trial):
 
     with pytest.raises(ValueError, match='原件版本'):
         run(app, tid, model)
-    assert tree(tid)['status'] == 'failed'
+    assert tree(app, tid)['status'] == 'failed'
 
 
 def test_unresolved_citation_is_visible_and_not_published_as_evidence(trial):
@@ -249,4 +249,53 @@ def test_unresolved_citation_is_visible_and_not_published_as_evidence(trial):
     assert '此处依据待核对' in answer and 'n0-99' not in answer
     assert '历史来源链接' in answer and '/api/sources/...' not in answer
     assert '记忆引用标记' in answer and '[[memory:...]]' not in answer
-    assert '1 处引用' in tree(tid)['unresolved'][0]
+    assert '1 处引用' in tree(app, tid)['unresolved'][0]
+
+
+def test_work_mode_uses_its_own_queue_entry_and_projects_checkpoints(trial):
+    app, client = trial
+    payload = dict(content='检查作业 fixture-secret', criteria='核对原文', scope='/课程/', effort='direct',
+                   request_id='standalone-work-001')
+    tid = client.post('/api/work', json=payload).json()['id']
+    assert client.post('/api/work', json=payload).json()['id'] == tid
+    assert client.post('/api/work', json=payload | {'scope': '其他'}).status_code == 409
+    assert client.post('/api/work', json=payload | {'effort': ''}).status_code == 422
+    queued = client.get('/api/work/' + tid)
+    assert queued.headers['Cache-Control'] == 'no-store'
+    assert queued.json()['nodes'] == [] and queued.json()['status'] == 'queued'
+    assert 'fixture-secret' not in queued.text
+    state = app.state
+    state.agent.model = lambda *_: response(dict(answer='答复正文', unresolved=['确认范围'], summary='核查后的摘要'))
+    state.agent.run(state.db.one('SELECT * FROM tasks WHERE id=?', (tid,)))
+    view = client.get('/api/work/' + tid).json()
+    assert view['status'] == 'completed' and view['result'] == '答复正文'
+    assert view['best_node'] == 'n0' and view['nodes'][0]['summary'] == '核查后的摘要'
+    assert view['scope'] == '课程'
+    assert 'usage' not in view and 'requests' not in view and 'reasoning_content' not in view['nodes'][0]
+    assert tree(app, tid)['status'] == 'completed'
+    assert not state.db.rows('SELECT * FROM messages') and client.get('/api/chats').json() == []
+    assert client.get('/api/work').json()[0]['id'] == tid
+    backup = client.post('/api/backup').json()['filename']
+    with zipfile.ZipFile(state.cfg.home / 'backups' / backup) as archive:
+        assert f'workspace/{tid}/tree.json' in archive.namelist()
+    client.cookies.clear()
+    assert client.get('/api/work').status_code == 401
+    assert client.get('/api/work/' + tid).status_code == 401
+
+
+def test_migration_copies_only_trees_associated_with_this_database(trial, tmp_path, monkeypatch):
+    app, client = trial
+    _, tid, _ = enqueue(client, 'direct')
+    legacy = tmp_path / 'local' / 'research'
+    monkeypatch.setattr(work, 'ROOT', tmp_path)
+    for task_id in (tid, 'unrelated'):
+        path = legacy / task_id / 'tree.json'
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps({'task_id': task_id, 'nodes': []}), encoding='utf-8')
+    work.migrate_workspaces(app.state.cfg, app.state.db)
+    work.migrate_workspaces(app.state.cfg, app.state.db)
+    assert tree(app, tid)['task_id'] == tid
+    assert client.get('/api/work/' + tid).status_code == 200
+    assert client.get('/api/work/unrelated').status_code == 404
+    assert (legacy / tid / 'tree.json').exists()
+    assert not (app.state.cfg.home / 'workspace' / 'unrelated').exists()

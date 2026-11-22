@@ -33,6 +33,8 @@ from .image_api import mount_images
 from .image_removal import ImageRemoval
 from .knowledge import Knowledge
 from .image_review import ImageReview
+from .research import workspace_tree
+from .work import TASK_FIELDS, load_tree, migrate_workspaces, public_work
 
 
 class Login(BaseModel):
@@ -50,6 +52,11 @@ class MessageInput(BaseModel):
     request_id: str = Field(min_length=8, max_length=100)
     effort: Literal['', 'direct', 'low', 'high'] = ''
     criteria: str = Field(default='', max_length=4000)
+
+
+class WorkInput(MessageInput):
+    effort: Literal['direct', 'low', 'high'] = 'direct'
+    scope: str = Field(default='', max_length=500)
 
 
 class NoteWriteInput(BaseModel):
@@ -113,6 +120,7 @@ def create_app(home=None, model=None, background=True):
         lock = InstanceLock(cfg.home / 'instance.lock')
         image_removal.recover()
         agent.recover()
+        migrate_workspaces(cfg, db)
         mail.recover()
         threads = []
         if background:
@@ -288,6 +296,9 @@ def create_app(home=None, model=None, background=True):
     @app.post('/api/chats/{cid}/messages', dependencies=[Depends(auth)])
     def enqueue(cid: str, data: MessageInput):
         chat = chat_exists(cid)
+        return queue_task(cid, data, chat['scope'], chat['title'])
+
+    def queue_task(cid, data, scope, title=None):
         if not data.content.strip():
             raise ValueError('消息不能为空')
         tid, now = uid(), time.time()
@@ -295,17 +306,52 @@ def create_app(home=None, model=None, background=True):
             old = c.execute('SELECT * FROM tasks WHERE request_id=?', (data.request_id,)).fetchone()
             if old:
                 if (old['chat'] != cid or old['prompt'] != data.content or
-                        old['effort'] != data.effort or old['criteria'] != data.criteria):
+                        old['effort'] != data.effort or old['criteria'] != data.criteria or
+                        (not cid and old['scope'] != scope)):
                     raise ValueError('请求标识已用于另一条消息')
                 return {'id': old['id']}
             c.execute('INSERT INTO tasks(id,chat,prompt,status,request_id,created,updated,scope,effort,criteria) '
                       'VALUES(?,?,?,?,?,?,?,?,?,?)',
-                      (tid, cid, data.content, 'queued', data.request_id, now, now, chat['scope'], data.effort, data.criteria))
-            c.execute('INSERT INTO messages VALUES(?,?,?,?,?,?)', (uid(), cid, 'user', data.content, tid, now))
-            if chat['title'] == '新对话':
+                      (tid, cid, data.content, 'queued', data.request_id, now, now, scope, data.effort, data.criteria))
+            if cid:
+                c.execute('INSERT INTO messages VALUES(?,?,?,?,?,?)', (uid(), cid, 'user', data.content, tid, now))
+            if title == '新对话':
                 c.execute('UPDATE chats SET title=? WHERE id=?', (data.content[:30], cid))
         agent.wake.set()
         return {'id': tid}
+
+    @app.get('/api/work', dependencies=[Depends(auth)])
+    def work_list():
+        rows = db.rows("SELECT id,prompt,status,effort FROM tasks WHERE effort<>'' ORDER BY created DESC,id DESC LIMIT 100")
+        secret = cfg.get('api_key')
+        for row in rows:
+            prompt = row.pop('prompt')
+            row['title'] = (prompt.replace(secret, '[密钥已隐藏]') if secret else prompt).strip()[:100]
+        return rows
+
+    @app.post('/api/work', dependencies=[Depends(auth)])
+    def enqueue_work(data: WorkInput):
+        secret = cfg.get('api_key')
+        if secret:
+            data = data.model_copy(update={key: getattr(data, key).replace(secret, '[密钥已隐藏]')
+                                           for key in ('content', 'criteria', 'scope')})
+        return queue_task('', data, data.scope.strip().strip('/'))
+
+    @app.get('/api/work/{tid}', dependencies=[Depends(auth)])
+    def work_detail(tid: str):
+        task = db.one(f"SELECT {TASK_FIELDS},result FROM tasks WHERE id=? AND effort<>''", (tid,))
+        if not task:
+            raise HTTPException(404, '工作任务不存在')
+        if not task['result'] and task['status'] == 'completed':
+            legacy = db.one("SELECT content FROM messages WHERE task=? AND role='assistant'", (tid,))
+            if legacy:
+                task['result'] = legacy['content']
+        view = public_work(task, load_tree(cfg.home, tid))
+        secret = cfg.get('api_key')
+        if secret:
+            view = json.loads(json.dumps(view, ensure_ascii=False).replace(
+                json.dumps(secret, ensure_ascii=False)[1:-1], '[密钥已隐藏]'))
+        return view
 
     @app.post('/api/tasks/{tid}/retry', dependencies=[Depends(auth)])
     def retry(tid: str):
@@ -313,6 +359,9 @@ def create_app(home=None, model=None, background=True):
         row = db.one("SELECT * FROM tasks WHERE id=? AND status IN ('failed','interrupted')", (tid,))
         if not row:
             raise ValueError('任务不可重试')
+        if not row['chat']:
+            return enqueue_work(WorkInput(content=row['prompt'], scope=row['scope'], criteria=row['criteria'],
+                                          effort=row['effort'], request_id=uid()))
         return enqueue(row['chat'], MessageInput(content=row['prompt'], request_id=uid(),
                                                  effort=row['effort'], criteria=row['criteria']))
 
@@ -555,7 +604,11 @@ def create_app(home=None, model=None, background=True):
                         for file in (cfg.home / folder).rglob('*'):
                             if file.is_file() and file.resolve().is_relative_to((cfg.home / folder).resolve()):
                                 z.write(file, file.relative_to(cfg.home).as_posix())
-                    z.writestr('RESTORE.txt', '此备份包含聊天、记忆、邮件及图库原件和 Markdown 图片资料。停服后恢复 app.sqlite3、memory、generated、email、images、media；课程资料原件及含密钥的 config.json、email-secret.dpapi 请在主机另外备份。本地模型和可重建缓存不包含在内。图片彻底忘记会在确认清单后删除列出的完整备份；其他资料清理保留旧备份。恢复前保留当前数据副本。')
+                    for task in db.rows("SELECT id FROM tasks WHERE effort<>''"):
+                        file = workspace_tree(cfg.home, task['id'])
+                        if file.is_file():
+                            z.write(file, f'workspace/{task["id"]}/tree.json')
+                    z.writestr('RESTORE.txt', '此备份包含聊天、工作区、记忆、邮件及图库原件和 Markdown 图片资料。停服后恢复 app.sqlite3、memory、generated、email、images、media、workspace；课程资料原件及含密钥的 config.json、email-secret.dpapi 请在主机另外备份。本地模型和可重建缓存不包含在内。图片彻底忘记会在确认清单后删除列出的完整备份；其他资料清理保留旧备份。恢复前保留当前数据副本。')
             finally:
                 snapshot.unlink(missing_ok=True)
         return {'filename': filename}

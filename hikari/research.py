@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from .agent_tools import TOOLS, tool
 from .chat_model import ModelOutputLimit
-from .core import ROOT, atomic_write
+from .core import atomic_write, within
 
 
 NODE_LIMITS = {'direct': 1, 'low': 3, 'high': 5}
@@ -41,6 +41,7 @@ SOLVER = (
     '如果题目要求对照指定资料，先检索并逐份读取及交叉核对。'
     '引用必须逐字复制本轮 read 返回的 citation 字段，不用文档 ID、网址或占位符代替。沿用父节点观点时也要重新读取其来源。'
     '说明旧引用的行为时用文字描述链接，避免输出来源接口路径（包括代码块中的示例路径）。'
+    '可在 summary 用一两句话向用户说明具体做了什么和得到什么结论，不写内部推理。'
     '可以实际试做小样例，记录到 draft；最终答案必须能独立使用。'
 )
 REVIEWER = (
@@ -63,6 +64,7 @@ class Candidate(Result):
     answer: str = Field(min_length=1, max_length=20000)
     unresolved: list[str]
     draft: str = ''
+    summary: str = Field(default='', max_length=240)
 
 
 class Review(Result):
@@ -90,11 +92,15 @@ class ResearchCitationError(ValueError):
     pass
 
 
+def workspace_tree(home, task_id):
+    return within(home / 'workspace', f'{task_id}/tree.json')
+
+
 class Research:
     def __init__(self, agent, task):
         self.agent, self.task = agent, task
         self.tid = task['id']
-        self.path = ROOT / 'local' / 'research' / self.tid / 'tree.json'
+        self.path = workspace_tree(agent.cfg.home, self.tid)
         self.limit = NODE_LIMITS[task['effort']]
         self.start = time.monotonic()
         self.deadline = self.start + agent.cfg.get('max_seconds')
@@ -155,7 +161,7 @@ class Research:
         submit = tool('submit_result', '提交本轮的最终结果，独立调用，不与资料工具混用。',
                       fields['properties'], fields['required'])
         if result_type is Candidate:
-            example = {'answer': '完整答复', 'unresolved': [], 'draft': ''}
+            example = {'answer': '完整答复', 'unresolved': [], 'draft': '', 'summary': '面向用户的行动与结论摘要'}
         else:
             ids = [node['id'] for node in payload['candidates']]
             example = dict(accepted=False, opinions=dict.fromkeys(ids, '按验收标准的具体发现'),

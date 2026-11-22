@@ -54,7 +54,7 @@ class Config:
         if self.path.exists():
             self.values.update(json.loads(self.path.read_text('utf-8')))
         root = Path(self.values['knowledge']).expanduser().resolve()
-        if self.home.is_relative_to(root) or any(root.is_relative_to(self.home / part) for part in ['memory', 'generated', 'staging', 'backups', 'email', 'images', 'media']):
+        if self.home.is_relative_to(root) or any(root.is_relative_to(self.home / part) for part in ['memory', 'generated', 'staging', 'backups', 'email', 'images', 'media', 'workspace']):
             raise ValueError('资料目录必须独立于数据库、记忆、生成内容和备份目录')
         for folder in ['knowledge', 'memory', 'generated', 'staging', 'backups']:
             (self.home / folder).mkdir(exist_ok=True)
@@ -108,6 +108,8 @@ class DB:
                 c.execute("ALTER TABLE tasks ADD COLUMN effort TEXT NOT NULL DEFAULT ''")
             if 'criteria' not in task_columns:
                 c.execute("ALTER TABLE tasks ADD COLUMN criteria TEXT NOT NULL DEFAULT ''")
+            if 'result' not in task_columns:
+                c.execute("ALTER TABLE tasks ADD COLUMN result TEXT NOT NULL DEFAULT ''")
 
     @contextmanager
     def tx(self):

@@ -207,6 +207,10 @@ class Agent:
 
     def publish(self, task, answer, remember):
         with self.db.tx() as c:
+            if not task['chat']:
+                c.execute("UPDATE tasks SET status='completed',result=?,updated=? WHERE id=?",
+                          (answer, time.time(), task['id']))
+                return
             c.execute('INSERT INTO messages VALUES(?,?,?,?,?,?)', (uid(), task['chat'], 'assistant', answer, task['id'], time.time()))
             c.execute("UPDATE tasks SET status='completed',memory_status=CASE WHEN memory_status='updated' THEN 'updated' ELSE ? END,updated=? WHERE id=?",
                       ('pending' if remember else '', time.time(), task['id']))
