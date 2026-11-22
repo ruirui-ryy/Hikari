@@ -1,6 +1,6 @@
 'use strict';
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
-const state={view:'chat',chat:null,chats:[],snapshot:'',online:true,settings:null};
+const state={view:'chat',librarySection:'documents',chat:null,chats:[],snapshot:'',online:true,settings:null};
 const statuses={image_cleanup_pending:'图片清理待完成，请在主机检查',image_organizing:'整理图片经历中',image_processing:'本地识别图片中',mail_drafting:'邮件拟稿中',idle:'闲置 · 随时可以开始',queued:'排队中',thinking:'生成中',searching:'检索中',reading:'读取资料中',remembering:'更新记忆中',completed:'已完成',failed:'失败',interrupted:'已中断',cancelled:'已取消'};
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const date=t=>t?new Date(t*1000).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false}):'尚未完成检查';
@@ -42,7 +42,33 @@ async function selectChat(id){state.chat=id;state.snapshot='';localStorage.setIt
 async function newChat(){const c=await api('/chats',{method:'POST',body:{title:'新对话'}});await loadChats();await selectChat(c.id)}
 $('#new-chat').onclick=()=>newChat().catch(e=>toast(e.message));
 $$('#nav button').forEach(b=>b.onclick=()=>switchView(b.dataset.view).catch(e=>toast(e.message)));
-async function switchView(view){state.view=view;$$('.view').forEach(el=>el.classList.toggle('hidden',el.id!=='view-'+view));$$('#nav button').forEach(b=>b.classList.toggle('selected',b.dataset.view===view));$('#page-title').textContent={chat:'对话',library:'资料库',images:'图片',memory:'长期记忆',settings:'设置',email:'邮件'}[view];if(view==='chat')await loadChat();if(view==='library')await loadLibrary();if(view==='images')await loadImages();if(view==='settings')await loadSettings();if(view==='email')await loadEmail()}
+async function switchView(view){state.view=view;$$('.view').forEach(el=>el.classList.toggle('hidden',el.id!=='view-'+view));$$('#nav button').forEach(b=>b.classList.toggle('selected',b.dataset.view===view));$('#page-title').textContent={chat:'对话',library:'资料库',memory:'长期记忆',settings:'设置',email:'邮件'}[view];if(view==='chat')await loadChat();if(view==='library')await loadLibrarySection();if(view==='settings')await loadSettings();if(view==='email')await loadEmail()}
+function loadLibrarySection(){
+  return state.librarySection==='images'?loadImages():loadLibrary();
+}
+
+const libraryTabs=$$('[data-library-section]');
+function selectLibrarySection(section){
+  state.librarySection=section;
+  for(const tab of libraryTabs){
+    const selected=tab.dataset.librarySection===section;
+    tab.setAttribute('aria-selected',String(selected));
+    tab.tabIndex=selected?0:-1;
+    $('#'+tab.getAttribute('aria-controls')).classList.toggle('hidden',!selected);
+  }
+  return loadLibrarySection();
+}
+for(const [index,tab] of libraryTabs.entries()){
+  tab.onclick=()=>selectLibrarySection(tab.dataset.librarySection).catch(e=>toast(e.message));
+  tab.onkeydown=e=>{
+    const destination={ArrowLeft:1-index,ArrowRight:1-index,Home:0,End:1}[e.key];
+    if(destination===undefined)return;
+    e.preventDefault();
+    libraryTabs[destination].focus();
+    libraryTabs[destination].click();
+  };
+}
+
 function welcome(){return `<div class="welcome"><div class="symbol">✳</div><p class="eyebrow">A LITTLE LIGHT, A NEW UNDERSTANDING</p><h1>今天，想弄懂些什么？</h1><p>从一个问题开始，连接你的资料与新的理解。</p><div class="suggestions"><button data-suggest="结合我的资料，解释一个我正在学习的概念">◌ 理清一个概念<small>从原文出发，找到直观的解释</small></button><button data-suggest="请先查看资料目录，帮我选择一个主题开始学习">▤ 开始一段学习<small>循序理解，再用练习检验</small></button><button data-suggest="请比较资料中对同一主题的不同讲解">⇄ 连接不同资料<small>寻找共同点，也看清差异</small></button><button id="welcome-chats">◇ 继续之前的对话<small>回到尚未完成的思考</small></button></div></div>`}
 async function loadChat(){
   if(!state.chat){$('#messages').innerHTML=welcome();bindWelcome();$('#task-list').innerHTML='';$('#chat-title').textContent='新的开始 · 会话';$('#scope-label').textContent='◌ 全部资料';return}
@@ -73,7 +99,7 @@ $('#composer').onsubmit=async e=>{e.preventDefault();const text=$('#prompt').val
 $('#prompt').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&window.innerWidth>600){e.preventDefault();$('#composer').requestSubmit()}});
 $('#chat-options').onclick=async()=>{if(!state.chat)await newChat();const c=state.chats.find(c=>c.id===state.chat)||{title:'新对话',scope:''};const docs=await api('/documents');const scopes=[...new Set(docs.filter(d=>d.status!=='deleted').flatMap(d=>[d.path,...d.path.split('/').slice(0,-1).map((_,i)=>d.path.split('/').slice(0,i+1).join('/'))]))];modal('对话设置',`<form id="chat-edit"><label>名称<input name="title" value="${esc(c.title)}" maxlength="100" required></label><label>资料范围<input name="scope" list="scope-options" value="${esc(c.scope)}" placeholder="留空搜索全库；填写完整课程目录或文件路径"></label><datalist id="scope-options">${scopes.map(s=>`<option value="${esc(s)}">`).join('')}</datalist><p class="notice">范围用于此后发送的消息；已经排队的任务保留原范围。</p><button class="primary">保存</button></form>`);$('#chat-edit').onsubmit=async e=>{e.preventDefault();try{await api('/chats/'+state.chat,{method:'PUT',body:Object.fromEntries(new FormData(e.target))});$('#modal').close();await loadChats();state.snapshot='';await loadChat()}catch(e){toast(e.message)}}};
 $('#delete-chat').onclick=async()=>{if(!state.chat||!confirm('删除此聊天？已形成的长期记忆仍然保留。'))return;try{await api('/chats/'+state.chat,{method:'DELETE'});state.chat=null;state.snapshot='';localStorage.removeItem('hikari-chat');await loadChats();await loadChat()}catch(e){toast(e.message)}};
-async function poll(){if($('#workspace').classList.contains('hidden'))return;try{const s=await api('/status');const busy=s.agent.status!=='idle';$('#email-badge').textContent=s.email?.pending?' '+s.email.pending:'';if(state.view==='email')await loadEmail();$('#agent-status').className='status'+(busy?' busy':'');$('#agent-status span').textContent=(statuses[s.agent.status]||s.agent.status)+(s.queued?` · ${s.queued} 条排队`:'');$('#index-status').textContent=s.index_error|| (s.indexing?'正在检查与更新索引':'最近检查：'+date(s.last_scan));if(state.view==='chat')await loadChat();if(state.view==='library'&&s.indexing!==poll.wasIndexing)await loadLibrary();poll.wasIndexing=s.indexing}catch(e){if(state.online)toast(e.message)}}
+async function poll(){if($('#workspace').classList.contains('hidden'))return;try{const s=await api('/status');const busy=s.agent.status!=='idle';$('#email-badge').textContent=s.email?.pending?' '+s.email.pending:'';if(state.view==='email')await loadEmail();$('#agent-status').className='status'+(busy?' busy':'');$('#agent-status span').textContent=(statuses[s.agent.status]||s.agent.status)+(s.queued?` · ${s.queued} 条排队`:'');$('#index-status').textContent=s.index_error|| (s.indexing?'正在检查与更新索引':'最近检查：'+date(s.last_scan));if(state.view==='chat')await loadChat();if(state.view==='library'&&state.librarySection==='documents'&&s.indexing!==poll.wasIndexing)await loadLibrary();poll.wasIndexing=s.indexing}catch(e){if(state.online)toast(e.message)}}
 function libraryTree(docs){
   const root={folders:new Map(),files:[],count:0};
   for(const doc of docs){
@@ -99,7 +125,7 @@ function renderLibrary(docs){
   }
   return render(tree);
 }
-async function loadLibrary(){const docs=await api('/documents');const active=docs.filter(d=>d.status!=='deleted');$('#library-count').textContent=`${active.length} 份资料 · ${active.reduce((n,d)=>n+d.units,0)} 个原文位置`;$('#documents').innerHTML=renderLibrary(active);$$('[data-doc]').forEach(b=>b.onclick=()=>openDoc(b.dataset.doc).catch(e=>toast(e.message)));const generated=await api('/generated');$('#generated').innerHTML=generated.map(f=>`<div class="document"><a href="/api/generated/${encodeURIComponent(f)}" download>${esc(f)}</a></div>`).join('')||'<p class="muted">需要时，可在对话中要求保存总结或练习。</p>'}
+async function loadLibrary(){const docs=await api('/documents');const active=docs.filter(d=>d.status!=='deleted');$('#library-count').textContent=`${active.length} 份文档 · ${active.reduce((n,d)=>n+d.units,0)} 个原文位置`;$('#documents').innerHTML=renderLibrary(active);$$('[data-doc]').forEach(b=>b.onclick=()=>openDoc(b.dataset.doc).catch(e=>toast(e.message)));const generated=await api('/generated');$('#generated').innerHTML=generated.map(f=>`<div class="document"><a href="/api/generated/${encodeURIComponent(f)}" download>${esc(f)}</a></div>`).join('')||'<p class="muted">需要时，可在对话中要求保存总结或练习。</p>'}
 $('#refresh-library').onclick=async()=>{try{await api('/documents/refresh',{method:'POST'});toast('已安排资料检查');await loadLibrary()}catch(e){toast(e.message)}};
 $('#upload-form').onsubmit=async e=>{e.preventDefault();const button=e.target.querySelector('button');button.disabled=true;try{for(const file of $('#upload-file').files){const f=new FormData();f.append('file',file);f.append('folder',$('#upload-folder').value);await api('/documents/upload',{method:'POST',body:f})}toast('上传完成，主机将自动建立索引');$('#upload-file').value='';await loadLibrary()}catch(e){toast(e.message)}finally{button.disabled=false}};
 function pdfURL(doc,version,page){return '/static/pdf.html?'+new URLSearchParams({doc,version,page:String(page)})}

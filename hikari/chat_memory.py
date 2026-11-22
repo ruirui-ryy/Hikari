@@ -40,7 +40,7 @@ memory_add 的 ids 只是写入身份，不是证据ID。确认已写入可以�
 history 返回的旧回答及其依据链接只是历史记录，不算本轮已读记忆。转述时明确说明来自历史回答，不复制旧依据链接；需要作为本轮记忆依据时，重新 memory_read 正文并使用这次返回的 citation。
 找照片时 memory_read 的 scope 选 image 或 all；候选 kind 区分 memory/image，group=confirmed 是对应经历已确认的照片，possible 是其他线索。
 找“我某次旅行的照片”，先查读对应 episodic 记忆，再带 event_id 搜图片，这样会过滤用户明确排除的照片。画面没有地标的餐食照也能通过经历找到。
-读取图片资料用 memory_read(id=图片ID,scope=image)，返回的是本地识图文字和用户说明。引用图片使用返回的 [[image:证据ID]]，会生成可打开照片的链接。闲置时结合用户说明及相关对话整理经历，不凭画面建立用户亲历。organization.questions 是待补充的问题，需要补充时直接问具体问题。
+读取图片资料用 memory_read(id=图片ID,scope=image)，返回的是本地识图文字和用户说明。引用图片使用返回的 [[image:证据ID]]，会生成可打开照片的链接。闲置时结合用户说明及相关对话整理经历，不凭画面建立用户亲历。organization.questions 是待补充的问题，需要用户编辑说明或确认关联时，给出「资料库 → 图片」中的具体操作。
 '''
 
 

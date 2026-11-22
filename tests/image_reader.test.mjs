@@ -5,7 +5,7 @@ import {readFile} from 'node:fs/promises';
 const code=await readFile(new URL('../web/images.js',import.meta.url),'utf8');
 function harness(api){
   const nodes={},views=[];
-  const context={api,URLSearchParams,state:{view:'images'},markdownRequest:0,
+  const context={api,URLSearchParams,state:{view:'library',librarySection:'images'},markdownRequest:0,
     esc:s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;'),
     toast(){},confirm:()=>true,bindKnowledgeResults(){},knowledgeResults:rows=>rows.map(r=>r.title).join(','),
     FormData:class{constructor(form){this.fields=Object.entries(form.fields)}[Symbol.iterator](){return this.fields[Symbol.iterator]()}},
@@ -59,11 +59,11 @@ test('save freezes read hash, preserves inputs on conflict and never reopens aft
   }
 });
 
-test('a late gallery search does not replace results after leaving the view',async()=>{
+test('a late gallery search does not replace results after switching to documents',async()=>{
   let resolve;const h=harness(()=>new Promise(done=>resolve=done));
   h.context.$('#image-query').value='香港';
   h.context.$('#image-results').innerHTML='keep';
-  const pending=h.context.loadImages();h.context.state.view='chat';resolve([image()]);await pending;
+  const pending=h.context.loadImages();h.context.state.librarySection='documents';resolve([image()]);await pending;
   assert.equal(h.context.$('#image-results').innerHTML,'keep');
 });
 

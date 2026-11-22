@@ -82,6 +82,9 @@ class Library:
         self.scanning = False
         self.last_scan = None
         self.error = ''
+        old_notice = '第一版不识别图片，公式和图表可能缺失。'
+        db.execute("UPDATE documents SET warning=substr(warning,1,length(warning)-length(?)) "
+                   "WHERE status='ready' AND warning LIKE ?", (old_notice, '%' + old_notice))
 
     @property
     def root(self):
@@ -124,10 +127,9 @@ class Library:
                     if fingerprint(safe) != version:
                         raise ValueError('文件在解析时发生变化，稍后重试')
                     empty = sum(not t.strip() for _, _, t in units)
-                    warning = f'{empty} 个位置没有可提取文字；可能包含扫描页或图片。' if empty else ''
+                    warning = f'{empty} 个位置没有可提取文字。' if empty else ''
                     if not any(t.strip() for _, _, t in units):
-                        warning = '未提取到可检索文字。' + warning
-                    warning += '第一版不识别图片，公式和图表可能缺失。' if path.suffix.lower() in ['.pdf', '.pptx'] else ''
+                        warning = '未提取到可检索文字。'
                     with self.db.tx() as c:
                         self._clear(c, doc)
                         for position, label, text in units:

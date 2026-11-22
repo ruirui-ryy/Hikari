@@ -13,17 +13,31 @@ function imageCapture(capture){
 function imageCard(row){
   return `<article class="image-card"><button class="image-open" data-image="${esc(row.id)}">${row.original_available?`<img loading="lazy" src="/api/images/${encodeURIComponent(row.id)}/preview" alt="${esc(row.title)}">`:'<span class="image-missing">原件缺失或变化</span>'}<strong>${esc(row.title)}</strong></button><p>${esc(imageStates[row.vision.state]||row.vision.state)} · ${esc(organizationStates[row.organization?.state||'pending'])}</p><p>${esc(row.vision.observations||'画面描述尚未生成；可先按文件名、拍摄信息及用户说明搜索。')}</p>${row.reason?`<small>${esc(row.reason)}</small>`:''}${row.issue?`<p class="notice">${esc(row.issue)}</p>`:''}</article>`;
 }
+function imageLibraryVisible(){
+  return state.view==='library'&&state.librarySection==='images';
+}
+function imageCollections(buckets){
+  if(!buckets.length)return '<p class="empty">图库还没有图片。</p>';
+  const cards=buckets.map(({key,count})=>{
+    const title=key==='unknown'?'其他照片':key.replace('-',' 年 ')+' 月';
+    return `<button type="button" class="image-collection" data-image-bucket="${esc(key)}">
+      <strong>${esc(title)}</strong><span>${count} 张 <span aria-hidden="true">›</span></span>
+    </button>`;
+  });
+  return `<div class="image-collections">${cards.join('')}</div>`;
+}
 async function loadImages(){
+  if(!imageLibraryVisible())return;
   const request=++imageRequest;
   $('#image-status').textContent='正在读取图库…';
   try{
     const q=$('#image-query').value.trim();
     const scope=$('#image-scope').value||'image',mode=$('#image-mode').value||'keyword';
     const data=q?{images:await api('/knowledge/search?'+new URLSearchParams({q,scope,mode})),issues:[]}:await api('/images?'+(imageBucket?new URLSearchParams({bucket:imageBucket,offset:imageOffset,limit:40}):'overview=true'));
-    if(request!==imageRequest||state.view!=='images')return;
-    $('#image-status').textContent=`${q?data.images.length:data.total} ${q?'条结果':'张图片'}。${data.issues.join('；')}`;
-    $('#image-results').innerHTML=q?knowledgeResults(data.images):!imageBucket?
-      (data.buckets.map(b=>`<button class="settings-card image-collection" data-image-bucket="${esc(b.key)}"><strong>${esc(b.key==='unknown'?'其他照片':b.key.replace('-',' 年 ')+' 月')}</strong><span>${b.count} 张 · 打开查看</span></button>`).join('')||'<p class="empty">暂无图片。可以先导入几张。</p>'):
+    if(request!==imageRequest||!imageLibraryVisible())return;
+    const count=q?`${data.images.length} 条结果`:`${data.total} 张图片`;
+    $('#image-status').textContent=[count,...data.issues].join(' · ');
+    $('#image-results').innerHTML=q?knowledgeResults(data.images):!imageBucket?imageCollections(data.buckets):
       `<div class="actions"><button id="image-back" class="secondary">返回收纳</button><span>${esc(imageBucket)} · ${imageOffset+1}–${Math.min(imageOffset+40,data.total)} / ${data.total}</span><button id="image-prev" class="secondary" ${imageOffset===0?'disabled':''}>上一页</button><button id="image-next" class="secondary" ${imageOffset+40>=data.total?'disabled':''}>下一页</button></div><div class="image-grid">${data.images.map(imageCard).join('')}</div>`;
     $$('[data-image-bucket]').forEach(b=>b.onclick=()=>{imageBucket=b.dataset.imageBucket;imageOffset=0;loadImages()});
     if(!q&&imageBucket){
@@ -32,7 +46,7 @@ async function loadImages(){
       $('#image-next').onclick=()=>{imageOffset+=40;loadImages()};
     }
     bindKnowledgeResults('#image-results');
-  }catch(e){if(request===imageRequest)$('#image-status').textContent=e.message;}
+  }catch(e){if(request===imageRequest&&imageLibraryVisible())$('#image-status').textContent=e.message;}
 }
 $('#image-search').onsubmit=e=>{e.preventDefault();imageBucket='';imageOffset=0;loadImages()};
 $('#refresh-images').onclick=()=>loadImages();
@@ -47,7 +61,7 @@ $('#image-upload').onsubmit=async e=>{
       completed++;if(result.duplicate)duplicates++;
     }
     $('#image-files').value='';
-    $('#image-upload-status').textContent=`已导入 ${completed} 张，其中 ${duplicates} 张复用已有图片。主机闲置时逐张本地识别；点击刷新查看进度。`;
+    $('#image-upload-status').textContent=`已导入 ${completed} 张，其中 ${duplicates} 张为已有图片。识别进度可在图库查看。`;
   }catch(e){$('#image-upload-status').textContent=`已完成 ${completed} 张；${e.message}。重试导入会复用相同内容。`;}
   finally{button.disabled=false;await loadImages();}
 };
