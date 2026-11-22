@@ -42,7 +42,7 @@ async function selectChat(id){state.chat=id;state.snapshot='';localStorage.setIt
 async function newChat(){const c=await api('/chats',{method:'POST',body:{title:'新对话'}});await loadChats();await selectChat(c.id)}
 $('#new-chat').onclick=()=>newChat().catch(e=>toast(e.message));
 $$('#nav button').forEach(b=>b.onclick=()=>switchView(b.dataset.view).catch(e=>toast(e.message)));
-async function switchView(view){state.view=view;$$('.view').forEach(el=>el.classList.toggle('hidden',el.id!=='view-'+view));$$('#nav button').forEach(b=>b.classList.toggle('selected',b.dataset.view===view));$('#page-title').textContent={chat:'对话',library:'资料库',memory:'长期记忆',settings:'设置',email:'邮件'}[view];if(view==='chat')await loadChat();if(view==='library')await loadLibrarySection();if(view==='settings')await loadSettings();if(view==='email')await loadEmail()}
+async function switchView(view){state.view=view;$$('.view').forEach(el=>el.classList.toggle('hidden',el.id!=='view-'+view));$$('#nav button').forEach(b=>b.classList.toggle('selected',b.dataset.view===view));$('#page-title').textContent={chat:'对话',library:'资料库',memory:'长期记忆',settings:'设置',email:'邮件'}[view];if(view==='chat')await loadChat();if(view==='library')await loadLibrarySection();if(view==='memory')await loadNoteList();if(view==='settings')await loadSettings();if(view==='email')await loadEmail()}
 function loadLibrarySection(){
   return state.librarySection==='images'?loadImages():loadLibrary();
 }

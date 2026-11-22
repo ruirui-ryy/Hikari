@@ -7,6 +7,7 @@ import sqlite3
 import threading
 from collections import Counter
 from contextlib import closing
+from datetime import datetime
 
 from .core import ROOT, digest
 from .library import tokens
@@ -73,6 +74,16 @@ class NoteRetrieval:
         return dict(id=row['meta']['id'], title=row['meta']['title'], markdown=row['content'],
                     body=row['body'], hash=row['hash'], status=status(row),
                     relations=row['meta']['relations'], sources=row['sources'])
+
+    def catalog(self):
+        rows = [row for row in self.store.scan() if row['meta']]
+        counts = Counter(row['meta']['id'] for row in rows)
+        items = [
+            {key: row['meta'][key] for key in ('id', 'title', 'type', 'nature', 'recorded_at')}
+            | dict(available=row['available'], review=bool(row['review_hints']))
+            for row in rows if counts[row['meta']['id']] == 1
+        ]
+        return sorted(items, key=lambda item: datetime.fromisoformat(item['recorded_at']), reverse=True)
 
     @staticmethod
     def _keyword(query, rows):

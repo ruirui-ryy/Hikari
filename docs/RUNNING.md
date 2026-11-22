@@ -53,7 +53,7 @@ python -m pip --python local/venv install -r requirements.lock.txt
 
 PPTX 现在可在 Hikari 中按页查看实际图文版面，并从有效来源引用直达对应幻灯片。主机需要已激活的桌面版 PowerPoint，手机无需安装；按需转换与缓存放在 `local/`，不修改原件。更新后需重启服务并刷新网页。依赖、排版限制、隔离验收步骤与范围见 [PPTX 逐页阅读](PPTX_READING.md)。文字索引仍不识别图片。
 
-长期记忆保存在 `data/memory/notes/`。在「长期记忆」可以搜索、查看和写入，纠正或取代已有条目时保留关联记录。启用本地语义搜索前，在主机运行 `.\local\venv\Scripts\python.exe scripts/prepare_memory_embedding.py`。恢复记忆时同时恢复 Markdown 和 SQLite 操作账本。旧版入口和接口已移除，已有 Markdown 和数据库记录作为历史数据保留。详见 [记忆存储](MEMORY_STORAGE.md)。
+长期记忆保存在 `data/memory/notes/`。打开「长期记忆」，可在「全部记忆」中按记录时间浏览，点击任意条目查看详情。搜索或新建时展开「检索」或「写入独立记忆」。从详情发起纠正、取代或新增推测会自动展开写入表单。启用本地语义搜索前，在主机运行 `.\local\venv\Scripts\python.exe scripts/prepare_memory_embedding.py`。恢复记忆时同时恢复 Markdown 和 SQLite 操作账本。旧版入口和接口已移除，已有 Markdown 和数据库记录作为历史数据保留。详见 [记忆存储](MEMORY_STORAGE.md)。
 
 打开「资料库 → 文档」上传、查阅讲义和查看已保存的总结。选择「图片」导入照片、按月份浏览或搜索照片和相关经历。
 

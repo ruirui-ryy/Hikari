@@ -5,12 +5,25 @@ import {readFile} from 'node:fs/promises';
 const code=await readFile(new URL('../web/notes.js',import.meta.url),'utf8');
 function reader(api){
   const nodes={},views=[];
-  const context={api,URLSearchParams,crypto:{randomUUID:()=> 'request-uuid-001'},markdownRequest:0,esc:s=>String(s??'').replaceAll('<','&lt;'),markdown:t=>'rendered:'+t,
+  const context={api,state:{view:'chat'},URLSearchParams,crypto:{randomUUID:()=> 'request-uuid-001'},markdownRequest:0,esc:s=>String(s??'').replaceAll('<','&lt;'),markdown:t=>'rendered:'+t,
     $:s=>nodes[s]??=(s==='#modal'?{open:true,classList:{add(){}}}:{}),$$:()=>[],
     modal(title,body){context.markdownRequest++;context.$('#modal').open=true;views.push({title,body})}};
   vm.createContext(context);vm.runInContext(code,context);
   return {context,nodes,views};
 }
+
+test('preparing a correction opens the collapsed writing panel and focuses its title',async()=>{
+  const h=reader(async()=>({hash:'support-version'}));
+  h.context.state.view='memory';
+  h.context.$('#modal').close=()=>{h.context.$('#modal').open=false};
+  h.context.$('#note-write-title').focus=()=>assert(h.context.$('#note-write-panel').open);
+  const row=note('existing');
+  row.hash='read-version';
+  row.relations=[{type:'supports',target:'dependent'}];
+  await h.context.prepareNoteWrite(row,'corrects');
+  assert.equal(h.context.$('#note-write-panel').open,true);
+  assert.match(h.context.$('#note-write-reference').textContent,/纠正：existing/);
+});
 const note=id=>({id,title:id,body:'完整正文',markdown:'---\n元信息\n---\n完整正文',
   status:{nature:'inference',successors:[],review_hints:[],issues:[]},
   relations:[{type:'derived_from',target:'source-id',reason:'<script>unsafe</script>'}],sources:[]});

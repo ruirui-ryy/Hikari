@@ -459,6 +459,10 @@ def create_app(home=None, model=None, background=True):
             raise HTTPException(409, '图片已更换')
         return FileResponse(images.preview(saved['image']), media_type='image/jpeg')
 
+    @app.get('/api/notes', dependencies=[Depends(auth)])
+    def list_notes():
+        return retrieval.catalog()
+
     @app.get('/api/notes/search', dependencies=[Depends(auth)])
     def search_notes(q: str, mode: str, limit: int = 5):
         return retrieval.search(q, mode, limit)

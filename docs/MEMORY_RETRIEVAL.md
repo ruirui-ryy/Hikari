@@ -10,6 +10,8 @@
 
 ## 接口与派生索引
 
+`GET /api/notes` 返回按记录时间倒序排列的记忆摘要。每条包含 UUID、标题、类型、性质、记录时间和异常或待复核状态。列表需要登录，从现有 Markdown 存储读取。具有唯一 UUID 的异常条目可打开查看，无法解析及 UUID 重复的文件交由主机检查。
+
 `NoteRetrieval.read(UUID)` / `GET /api/notes/{UUID}` 返回 `id/title/body/markdown/hash/status/relations/sources`。`markdown` 是本次扫描到的完整文件，body 是正文；关联包含类型、目标 UUID、理由，用户可以继续读取。唯一但异常的记录可人工查看，并明确提示 issues；不存在或重复 UUID 拒绝读取。来源仍为历史保存、本次未重新核验。
 
 `search(query, mode, limit=5)` / `GET /api/notes/search?q=…&mode=keyword|semantic|hybrid&limit=5` 必须明确模式，候选数 1–20，查询 1–1000 字符，返回 `id/title/status/score`。HTTP 接口沿用登录保护与 no-store。status 仅包含 nature、valid_from、valid_until、所有 successors（含后继有效起点）、review_hints、available、issues；不新增持久化状态，不根据 recorded_at 挑胜者。不把“没有后继”当作“目前正确”，自由文本有效时间不自动推断区间。

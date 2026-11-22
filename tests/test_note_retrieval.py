@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 
 from hikari.app import create_app
 from hikari.core import password_hash
-from hikari.note_format import create, parse
+from hikari.note_format import create, parse, render
 from hikari.note_retrieval import NoteRetrieval, SEMANTIC_MIN_SCORE
 
 
@@ -42,6 +42,26 @@ def add(retrieval, title, body, **kw):
     mid = parse(text)[0]['id']
     retrieval.store.add(text)
     return mid
+
+
+def test_catalog_is_private_and_reads_current_markdown_without_search(service):
+    retrieval, client = service
+    older = add(retrieval, '旧记录', '旧正文')
+    newer = add(retrieval, '新记录', '新正文')
+    for mid, stamp in [(older, '2026-10-03T09:00:00+08:00'), (newer, '2026-10-03T02:00:00Z')]:
+        stored = retrieval.store.read(mid)
+        stored['meta']['recorded_at'] = stamp
+        (retrieval.store.root / stored['path']).write_text(render(stored['meta'], stored['body']), encoding='utf-8')
+    assert retrieval.embedder.calls == 0
+    response = client.get('/api/notes')
+    assert response.status_code == 200
+    rows = response.json()
+    assert [row['id'] for row in rows] == [newer, older]
+    assert rows[0]['title'] == '新记录' and rows[0]['available']
+    assert set(rows[0]) == {'id', 'title', 'type', 'nature', 'recorded_at', 'available', 'review'}
+    assert retrieval.embedder.calls == 0
+    client.cookies.clear()
+    assert client.get('/api/notes').status_code == 401
 
 
 def test_explicit_modes_read_and_status(service):
