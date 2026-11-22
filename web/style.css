@@ -57,7 +57,7 @@ main{margin-left:246px;width:calc(100% - 246px);min-width:0}
 .work-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:20px}
 .work-toolbar select{width:min(100%,350px);min-width:0}
 .work-toolbar button,.work-form-actions > button{flex:none}
-.work-form,.work-map,.work-inspector{border:1px solid #dce4d9;border-radius:16px;background:#fff}
+.work-form,.work-final,.work-map,.work-inspector{border:1px solid #dce4d9;border-radius:16px;background:#fff}
 .work-form{max-width:800px;padding:24px}
 .work-form > label{margin-top:0;font-size:16px;font-weight:600}
 .work-form textarea{display:block;resize:vertical}
@@ -74,9 +74,15 @@ main{margin-left:246px;width:calc(100% - 246px);min-width:0}
 .work-task-heading{margin:0 0 18px}
 .work-task-heading h1{max-width:850px;font-size:25px;line-height:1.4;overflow-wrap:anywhere}
 .work-task-heading p{margin-bottom:5px;color:#607265;overflow-wrap:anywhere}
+.work-result-tabs{display:flex;gap:8px;margin-bottom:16px}
+.work-result-tabs button[aria-selected="true"]{background:#dce9db;color:#274a32;font-weight:600}
+.work-result-tabs button:focus-visible,.work-final:focus-visible,.work-layout:focus-visible{outline:2px solid #3d6947;outline-offset:3px}
+.work-final{max-width:800px;padding:clamp(16px,4vw,36px)}
+.work-final .markdown{font-size:16px;line-height:1.85}
+.work-final .markdown > :last-child,.work-answer-empty{margin-bottom:0}
 .work-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px;align-items:start}
 .work-map{padding:20px;min-width:0;background-color:#f4f7f2;background-image:radial-gradient(#d8e3d6 1px,transparent 1px);background-size:18px 18px}
-.work-map h2,.work-inspector h2{font-size:19px;margin-bottom:14px}
+.work-inspector h2{font-size:19px;margin-bottom:14px}
 .work-map-empty{padding:28px 0;margin:0;color:#607265}
 .work-meta{background:#fafcf9;padding:8px 10px;border:1px solid #dce4d9;border-radius:7px;font-size:13px}
 .work-meta p{margin:7px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}

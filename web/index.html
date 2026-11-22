@@ -1,6 +1,6 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#edf2eb"><title>Hikari · 学习与资料</title><link rel="icon" href="/static/icon.svg" type="image/svg+xml"><link rel="manifest" href="/static/manifest.json"><link rel="stylesheet" href="/static/vendor/katex/katex.min.css"><link rel="stylesheet" href="/static/style.css?v=17"><script defer src="/static/vendor/marked.umd.js?v=2"></script><script defer src="/static/vendor/purify.min.js?v=2"></script><script defer src="/static/vendor/katex/katex.min.js?v=2"></script><script defer src="/static/vendor/katex/auto-render.min.js?v=2"></script><script defer src="/static/app.js?v=25"></script>
-<script defer src="/static/work.js?v=1"></script>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#edf2eb"><title>Hikari · 学习与资料</title><link rel="icon" href="/static/icon.svg" type="image/svg+xml"><link rel="manifest" href="/static/manifest.json"><link rel="stylesheet" href="/static/vendor/katex/katex.min.css"><link rel="stylesheet" href="/static/style.css?v=18"><script defer src="/static/vendor/marked.umd.js?v=2"></script><script defer src="/static/vendor/purify.min.js?v=2"></script><script defer src="/static/vendor/katex/katex.min.js?v=2"></script><script defer src="/static/vendor/katex/auto-render.min.js?v=2"></script><script defer src="/static/app.js?v=25"></script>
+<script defer src="/static/work.js?v=2"></script>
 <script defer src="/static/email.js?v=5"></script>
 <script defer src="/static/knowledge.js?v=1"></script>
 <script defer src="/static/notes.js?v=5"></script>
@@ -45,8 +45,13 @@
       <h1 id="work-title"></h1>
       <div id="work-actions" class="actions"></div>
     </header>
-    <div class="work-layout">
-      <section class="work-map" aria-labelledby="work-map-title"><h2 id="work-map-title">节点图</h2><div id="work-map-content"></div></section>
+    <div class="work-result-tabs" role="tablist" aria-label="任务结果视图">
+      <button type="button" id="work-answer-tab" role="tab" aria-selected="true" aria-controls="work-answer-panel">最终答复</button>
+      <button type="button" id="work-tree-tab" role="tab" aria-selected="false" aria-controls="work-tree-panel" tabindex="-1">搜索树</button>
+    </div>
+    <section id="work-answer-panel" class="work-final" role="tabpanel" aria-labelledby="work-answer-tab" tabindex="0"></section>
+    <div id="work-tree-panel" class="work-layout hidden" role="tabpanel" aria-labelledby="work-tree-tab" tabindex="0">
+      <section class="work-map" aria-label="节点图"><div id="work-map-content"></div></section>
       <section id="work-inspector" class="work-inspector hidden" aria-label="节点详情" tabindex="-1"></section>
     </div>
   </article>

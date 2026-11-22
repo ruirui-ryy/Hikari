@@ -16,6 +16,41 @@ test('effort is confined to the independent work mode',()=>{
   assert.match(app,/view==='work'\)await openWork\(\)/);
 });
 
+test('final answer is the default, with its own rendered content and an optional tree',()=>{
+  assert.match(html,/<button[^>]*id="work-answer-tab"[^>]*aria-selected="true"[^>]*aria-controls="work-answer-panel"/);
+  assert.match(html,/<div id="work-tree-panel" class="work-layout hidden"/);
+  const elements=new Map();
+  for(const view of ['answer','tree']){
+    const panelId=`work-${view}-panel`;
+    const attributes=new Map([['aria-controls',panelId]]);
+    elements.set(`#work-${view}-tab`,{
+      getAttribute:name=>attributes.get(name),
+      setAttribute:(name,value)=>attributes.set(name,value),
+    });
+    const classes=new Set();
+    elements.set(`#${panelId}`,{
+      classes,
+      classList:{toggle:(name,force)=>force?classes.add(name):classes.delete(name)},
+    });
+  }
+  const context=vm.createContext({
+    $:selector=>elements.get(selector)||{}, markdown:text=>`<p>${text}</p>`, math:()=>{},
+  });
+  vm.runInContext(script,context);
+  const answer=elements.get('#work-answer-panel'), tree=elements.get('#work-tree-panel');
+  vm.runInContext("renderWorkAnswer({status:'reading',result:'草稿'})",context);
+  assert.match(answer.innerHTML,/任务完成后/);
+  assert(!answer.innerHTML.includes('草稿'));
+  elements.get('#work-tree-tab').onclick();
+  vm.runInContext("renderWorkAnswer({status:'completed',result:'最终正文'})",context);
+  assert(answer.classes.has('hidden'));
+  assert(!tree.classes.has('hidden'));
+  elements.get('#work-answer-tab').onclick();
+  assert(!answer.classes.has('hidden'));
+  assert(tree.classes.has('hidden'));
+  assert.match(answer.innerHTML,/<p>最终正文<\/p>/);
+});
+
 test('node graph preserves parent branches and escapes the displayed summary',()=>{
   const nodes={
     root:{id:'n0',label:'初始方案'},

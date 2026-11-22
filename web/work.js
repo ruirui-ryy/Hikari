@@ -4,6 +4,7 @@ const work={
   id:null, selected:null, task:null, signature:'', tasks:null, pending:null,
   request:0, loading:false, session:0,
 };
+const workResultTabs=[$('#work-answer-tab'),$('#work-tree-tab')];
 
 function resetWork(){
   Object.assign(work,{id:null,selected:null,task:null,signature:'',tasks:null,pending:null,
@@ -14,14 +15,37 @@ function resetWork(){
   $('#work-title').textContent='';
   $('#work-status').textContent='';
   $('#work-actions').replaceChildren();
+  $('#work-answer-panel').replaceChildren();
   $('#work-map-content').replaceChildren();
   $('#work-inspector').replaceChildren();
+  selectWorkResultTab(workResultTabs[0]);
   showWorkForm();
 }
 
 function showWorkForm(){
   $('#work-result').classList.add('hidden');
   $('#work-form').classList.remove('hidden');
+}
+
+function selectWorkResultTab(activeTab){
+  for(const tab of workResultTabs){
+    const selected=tab===activeTab;
+    tab.setAttribute('aria-selected',String(selected));
+    tab.tabIndex=selected?0:-1;
+    $('#'+tab.getAttribute('aria-controls')).classList.toggle('hidden',!selected);
+  }
+}
+
+for(const [index,tab] of workResultTabs.entries()){
+  tab.onclick=()=>selectWorkResultTab(tab);
+  tab.onkeydown=e=>{
+    const destination={ArrowLeft:1-index,ArrowRight:1-index,Home:0,End:1}[e.key];
+    if(destination===undefined)return;
+    e.preventDefault();
+    const next=workResultTabs[destination];
+    selectWorkResultTab(next);
+    next.focus();
+  };
 }
 
 async function openWork(){
@@ -86,6 +110,7 @@ function renderWork(task){
   const title=task.prompt.trim();
   $('#work-title').textContent=title.length>120?title.slice(0,120)+'…':title;
   $('#work-status').textContent=[task.effort,statuses[task.status]||task.status,task.outcome,task.error].filter(Boolean).join(' · ');
+  renderWorkAnswer(task);
   const action=task.status==='queued'?'cancel':['failed','interrupted'].includes(task.status)?'retry':'';
   $('#work-actions').innerHTML=action?`<button type="button" class="secondary" id="work-task-action">${action==='cancel'?'取消排队':'重试'}</button>`:'';
   if(action){
@@ -115,6 +140,18 @@ function renderWork(task){
   renderWorkInspector(task,selected);
 }
 
+function renderWorkAnswer(task){
+  const panel=$('#work-answer-panel');
+  if(task.status==='completed'&&task.result){
+    panel.innerHTML=`<div class="markdown">${markdown(task.result)}</div>`;
+    math(panel);
+  }else{
+    const running=['queued','thinking','searching','reading'].includes(task.status);
+    const message=running?'任务完成后，答复会显示在这里。':'此任务暂无最终答复。';
+    panel.innerHTML=`<p class="muted work-answer-empty">${message}</p>`;
+  }
+}
+
 function selectedWorkNode(task){
   return task.nodes.find(node=>node.id===(work.selected||task.best_node))||task.nodes[0];
 }
@@ -124,14 +161,12 @@ function renderWorkInspector(task,node){
   const same=panel.dataset.node===(node?.id||task.id);
   const opened=same?new Set([...panel.querySelectorAll('details[open]')].map(detail=>detail.dataset.section)):new Set();
   panel.dataset.node=node?.id||task.id;
-  panel.classList.toggle('hidden',!node&&!task.result);
+  panel.classList.toggle('hidden',!node);
   if(!node){
-    panel.innerHTML=task.result?`<h2>最终交付</h2><div class="markdown">${markdown(task.result)}</div>`:'';
-    math(panel);
+    panel.replaceChildren();
     return;
   }
   const best=node.id===task.best_node;
-  const final=best&&task.status==='completed'&&task.result;
   const decisions=[];
   if(best&&task.reason&&task.nodes.length>1)decisions.push(task.reason);
   if(node.id===task.deepen_node&&task.deepen_reason)decisions.push(task.deepen_reason);
@@ -141,7 +176,7 @@ function renderWorkInspector(task,node){
   panel.innerHTML=`<h2>${esc(node.label)}</h2>
     <p class="work-direction">${esc(node.direction)}</p>
     ${node.summary?`<p class="work-summary">${esc(node.summary)}</p>`:''}
-    <h3>${final?'最终交付':'节点结论'}</h3><div class="markdown work-answer">${markdown(final||node.answer)}</div>
+    <h3>节点结论</h3><div class="markdown work-answer">${markdown(node.answer)}</div>
     ${disclosure('review','评审与选择理由',decisions.map(reason=>`<p>${esc(reason)}</p>`).join('')+
       node.evaluations.map(item=>`<h3>${esc(item.label)}</h3><p>${esc(item.opinion)}</p>`).join(''))}
     ${disclosure('sources',`已读资料（${node.sources.length}）`,node.sources.length?`<ul class="work-sources">${node.sources.map(source=>
@@ -152,10 +187,12 @@ function renderWorkInspector(task,node){
 }
 
 async function selectWork(id){
+  if(work.id!==id)$('#work-result').classList.add('hidden');
   work.id=id||null;
   work.selected=null;
   work.task=null;
   work.signature='';
+  selectWorkResultTab(workResultTabs[0]);
   $('#work-inspector').removeAttribute('data-node');
   if(!id)showWorkForm();
   await loadWork(true);
