@@ -17,6 +17,7 @@ from .agent_context import SYSTEM, build_messages
 from .agent_tools import TOOLS, ChatTools
 from .chat_memory import ChatMemory
 from .chat_model import call_model
+from .research import Research
 
 
 MEMORY_REVIEW = note_review.PROMPT
@@ -110,6 +111,11 @@ class Agent:
     def call_model(self, messages, tools, timeout):
         return call_model(self.cfg, messages, tools, timeout)
 
+    def call_research_model(self, messages, tools, timeout):
+        if self.model == self.call_model:
+            return call_model(self.cfg, messages, tools, timeout, json_output=True)
+        return self.model(messages, tools, timeout)
+
     def review_images(self):
         def cancelled():
             return self.stop.is_set() or bool(self.db.one("SELECT id FROM tasks WHERE status='queued' LIMIT 1"))
@@ -152,6 +158,10 @@ class Agent:
 
     def run(self, task):
         tid, scope = task['id'], task['scope']
+        if task.get('effort'):
+            answer = Research(self, task).run()
+            self.publish(task, answer, remember=False)
+            return
         start = time.monotonic()
         self.state(tid, 'thinking')
         messages = build_messages(self.db, self.cfg, task)
@@ -191,10 +201,14 @@ class Agent:
             if not answer.strip():
                 raise ValueError('模型没有返回最终回答，请重试')
             answer = self.finalize(answer, tid)
-            with self.db.tx() as c:
-                c.execute('INSERT INTO messages VALUES(?,?,?,?,?,?)', (uid(), task['chat'], 'assistant', answer, tid, time.time()))
-                c.execute("UPDATE tasks SET status='completed',memory_status=CASE WHEN memory_status='updated' THEN 'updated' ELSE 'pending' END,updated=? WHERE id=?", (time.time(), tid))
+            self.publish(task, answer, remember=True)
             return
+
+    def publish(self, task, answer, remember):
+        with self.db.tx() as c:
+            c.execute('INSERT INTO messages VALUES(?,?,?,?,?,?)', (uid(), task['chat'], 'assistant', answer, task['id'], time.time()))
+            c.execute("UPDATE tasks SET status='completed',memory_status=CASE WHEN memory_status='updated' THEN 'updated' ELSE ? END,updated=? WHERE id=?",
+                      ('pending' if remember else '', time.time(), task['id']))
 
     def review_idle(self):
         """Drain one idle chat batch on the existing serial worker, never a new Agent.

@@ -12,6 +12,7 @@ import time
 import zipfile
 from contextlib import asynccontextmanager, closing
 from pathlib import Path
+from typing import Literal
 from urllib.parse import quote, urlsplit
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
@@ -47,6 +48,8 @@ class ChatInput(BaseModel):
 class MessageInput(BaseModel):
     content: str = Field(min_length=1, max_length=16000)
     request_id: str = Field(min_length=8, max_length=100)
+    effort: Literal['', 'direct', 'low', 'high'] = ''
+    criteria: str = Field(default='', max_length=4000)
 
 
 class NoteWriteInput(BaseModel):
@@ -279,7 +282,8 @@ def create_app(home=None, model=None, background=True):
     def chat(cid: str):
         row = chat_exists(cid)
         return row | {'messages': db.rows('SELECT * FROM messages WHERE chat=? ORDER BY created,id', (cid,)),
-                      'tasks': db.rows('SELECT * FROM tasks WHERE chat=? ORDER BY created,id', (cid,))}
+                      'tasks': db.rows('SELECT id,chat,prompt,status,error,request_id,created,updated,scope,dismissed,'
+                                       'memory_status,memory_error,effort FROM tasks WHERE chat=? ORDER BY created,id', (cid,))}
 
     @app.post('/api/chats/{cid}/messages', dependencies=[Depends(auth)])
     def enqueue(cid: str, data: MessageInput):
@@ -290,11 +294,13 @@ def create_app(home=None, model=None, background=True):
         with db.tx() as c:
             old = c.execute('SELECT * FROM tasks WHERE request_id=?', (data.request_id,)).fetchone()
             if old:
-                if old['chat'] != cid or old['prompt'] != data.content:
+                if (old['chat'] != cid or old['prompt'] != data.content or
+                        old['effort'] != data.effort or old['criteria'] != data.criteria):
                     raise ValueError('请求标识已用于另一条消息')
                 return {'id': old['id']}
-            c.execute('INSERT INTO tasks(id,chat,prompt,status,request_id,created,updated,scope) VALUES(?,?,?,?,?,?,?,?)',
-                      (tid, cid, data.content, 'queued', data.request_id, now, now, chat['scope']))
+            c.execute('INSERT INTO tasks(id,chat,prompt,status,request_id,created,updated,scope,effort,criteria) '
+                      'VALUES(?,?,?,?,?,?,?,?,?,?)',
+                      (tid, cid, data.content, 'queued', data.request_id, now, now, chat['scope'], data.effort, data.criteria))
             c.execute('INSERT INTO messages VALUES(?,?,?,?,?,?)', (uid(), cid, 'user', data.content, tid, now))
             if chat['title'] == '新对话':
                 c.execute('UPDATE chats SET title=? WHERE id=?', (data.content[:30], cid))
@@ -307,7 +313,8 @@ def create_app(home=None, model=None, background=True):
         row = db.one("SELECT * FROM tasks WHERE id=? AND status IN ('failed','interrupted')", (tid,))
         if not row:
             raise ValueError('任务不可重试')
-        return enqueue(row['chat'], MessageInput(content=row['prompt'], request_id=uid()))
+        return enqueue(row['chat'], MessageInput(content=row['prompt'], request_id=uid(),
+                                                 effort=row['effort'], criteria=row['criteria']))
 
     @app.post('/api/tasks/{tid}/dismiss', dependencies=[Depends(auth)])
     def dismiss(tid: str):

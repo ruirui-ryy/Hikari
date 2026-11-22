@@ -104,6 +104,10 @@ class DB:
             for column in ['memory_status', 'memory_error']:
                 if column not in task_columns:
                     c.execute(f"ALTER TABLE tasks ADD COLUMN {column} TEXT NOT NULL DEFAULT ''")
+            if 'effort' not in task_columns:
+                c.execute("ALTER TABLE tasks ADD COLUMN effort TEXT NOT NULL DEFAULT ''")
+            if 'criteria' not in task_columns:
+                c.execute("ALTER TABLE tasks ADD COLUMN criteria TEXT NOT NULL DEFAULT ''")
 
     @contextmanager
     def tx(self):

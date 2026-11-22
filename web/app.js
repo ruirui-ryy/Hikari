@@ -95,7 +95,22 @@ async function loadChat(){
 function bindWelcome(){$$('[data-suggest]').forEach(b=>b.onclick=()=>{$('#prompt').value=b.dataset.suggest;$('#prompt').focus()});if($('#welcome-chats'))$('#welcome-chats').onclick=chatPicker}
 function chatPicker(){modal('你的对话',`<button id="modal-new-chat" class="primary">＋ 新对话</button><div class="document-list">${state.chats.map(c=>`<div class="document"><button data-pick="${c.id}">${esc(c.title)}</button></div>`).join('')||'<p class="empty">还没有对话</p>'}</div>`);$('#modal-new-chat').onclick=async()=>{$('#modal').close();await newChat()};$$('[data-pick]').forEach(b=>b.onclick=async()=>{$('#modal').close();await selectChat(b.dataset.pick)})}
 $('#chat-title').style.cursor='pointer';$('#chat-title').onclick=chatPicker;
-$('#composer').onsubmit=async e=>{e.preventDefault();const text=$('#prompt').value.trim();if(!text)return;$('#send').disabled=true;try{if(!state.chat)await newChat();const pending=JSON.parse(sessionStorage.getItem('hikari-pending')||'null');const requestId=pending&&pending.chat===state.chat&&pending.content===text?pending.id:crypto.randomUUID();sessionStorage.setItem('hikari-pending',JSON.stringify({chat:state.chat,content:text,id:requestId}));await api('/chats/'+state.chat+'/messages',{method:'POST',body:{content:text,request_id:requestId}});sessionStorage.removeItem('hikari-pending');$('#prompt').value='';await loadChats();await loadChat();window.scrollTo({top:document.body.scrollHeight,behavior:'smooth'})}catch(e){toast(e.message)}finally{$('#send').disabled=false}};
+$('#composer').onsubmit=async e=>{
+  e.preventDefault();
+  const text=$('#prompt').value.trim(), effort=$('#effort').value;
+  if(!text)return;
+  $('#send').disabled=true;
+  try{
+    if(!state.chat)await newChat();
+    const pending=JSON.parse(sessionStorage.getItem('hikari-pending')||'null');
+    const retry=pending&&pending.chat===state.chat&&pending.content===text&&(pending.effort||'')===effort;
+    const requestId=retry?pending.id:crypto.randomUUID();
+    sessionStorage.setItem('hikari-pending',JSON.stringify({chat:state.chat,content:text,effort,id:requestId}));
+    await api('/chats/'+state.chat+'/messages',{method:'POST',body:{content:text,effort,request_id:requestId}});
+    sessionStorage.removeItem('hikari-pending');$('#prompt').value='';
+    await loadChats();await loadChat();window.scrollTo({top:document.body.scrollHeight,behavior:'smooth'});
+  }catch(e){toast(e.message)}finally{$('#send').disabled=false}
+};
 $('#prompt').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&window.innerWidth>600){e.preventDefault();$('#composer').requestSubmit()}});
 $('#chat-options').onclick=async()=>{if(!state.chat)await newChat();const c=state.chats.find(c=>c.id===state.chat)||{title:'新对话',scope:''};const docs=await api('/documents');const scopes=[...new Set(docs.filter(d=>d.status!=='deleted').flatMap(d=>[d.path,...d.path.split('/').slice(0,-1).map((_,i)=>d.path.split('/').slice(0,i+1).join('/'))]))];modal('对话设置',`<form id="chat-edit"><label>名称<input name="title" value="${esc(c.title)}" maxlength="100" required></label><label>资料范围<input name="scope" list="scope-options" value="${esc(c.scope)}" placeholder="留空搜索全库；填写完整课程目录或文件路径"></label><datalist id="scope-options">${scopes.map(s=>`<option value="${esc(s)}">`).join('')}</datalist><p class="notice">范围用于此后发送的消息；已经排队的任务保留原范围。</p><button class="primary">保存</button></form>`);$('#chat-edit').onsubmit=async e=>{e.preventDefault();try{await api('/chats/'+state.chat,{method:'PUT',body:Object.fromEntries(new FormData(e.target))});$('#modal').close();await loadChats();state.snapshot='';await loadChat()}catch(e){toast(e.message)}}};
 $('#delete-chat').onclick=async()=>{if(!state.chat||!confirm('删除此聊天？已形成的长期记忆仍然保留。'))return;try{await api('/chats/'+state.chat,{method:'DELETE'});state.chat=null;state.snapshot='';localStorage.removeItem('hikari-chat');await loadChats();await loadChat()}catch(e){toast(e.message)}};
