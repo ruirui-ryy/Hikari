@@ -67,7 +67,7 @@ def test_search_tree(trial, effort, comparison, accepted, parents, best):
 
     def model(messages, tools, timeout):
         assert len(messages) == 2 and timeout > 0
-        assert {tool['function']['name'] for tool in tools} == {'catalog', 'search', 'read'}
+        assert {tool['function']['name'] for tool in tools} == {'catalog', 'search', 'read', 'submit_result'}
         data = json.loads(messages[1]['content'])
         assert data['criteria'] == '核对证据和限制'
         snapshot = tree(tid)
@@ -144,6 +144,23 @@ def test_time_budget_returns_best_and_preserves_usage(trial, monkeypatch):
     assert saved['usage']['calls'] == 2 and saved['usage']['missing_usage_calls'] == 1
 
 
+def test_invalid_submission_gets_one_structured_correction(trial):
+    app, client = trial
+    _, tid, _ = enqueue(client, 'direct')
+
+    def model(messages, tools, timeout):
+        correcting = len(tools) == 1
+        if correcting:
+            assert 'missing' in messages[0]['content']
+            assert json.loads(messages[1]['content'])['observations'] == []
+        result = {'answer': '修正后的答复', 'unresolved': []} if correcting else {'answer': '遗漏必填字段'}
+        return dict(role='assistant', tool_calls=[dict(id='submission', type='function',
+                    function=dict(name='submit_result', arguments=json.dumps(result)))])
+
+    assert run(app, tid, model) == '修正后的答复'
+    assert tree(tid)['usage']['calls'] == 2
+
+
 def test_read_versions_and_reviewer_has_own_evidence(trial):
     app, client = trial
     library = app.state.library
@@ -197,14 +214,36 @@ def test_research_rejects_a_version_changed_after_read(trial):
     _, tid, _ = enqueue(client, 'direct')
 
     def model(messages, tools, timeout):
+        if len(tools) == 1:
+            read = json.loads(messages[1]['content'])['observations'][0]
+            return response(dict(answer=read['citation'], unresolved=[]))
         if len(messages) == 2:
             return dict(role='assistant', tool_calls=[dict(id='read-doc', type='function',
                         function=dict(name='read', arguments=json.dumps(dict(doc=doc, position=1))))])
-        read = json.loads(next(message['content'] for message in messages if message['role'] == 'tool'))[0]
-        if len(messages) == 4:
-            file.write_text('新版本', encoding='utf-8')
+        read = json.loads(messages[-1]['content'])[0]
+        file.write_text('新版本', encoding='utf-8')
         return response(dict(answer=read['citation'], unresolved=[]))
 
     with pytest.raises(ValueError, match='原件版本'):
         run(app, tid, model)
     assert tree(tid)['status'] == 'failed'
+
+
+def test_unresolved_citation_is_visible_and_not_published_as_evidence(trial):
+    app, client = trial
+    library = app.state.library
+    (library.root / '资料.md').write_text('证据正文', encoding='utf-8')
+    library.scan()
+    doc = library.catalog()[0]['id']
+    _, tid, _ = enqueue(client, 'direct')
+
+    def model(messages, tools, timeout):
+        if len(tools) > 1 and len(messages) == 2:
+            return dict(role='assistant', tool_calls=[dict(id='read-doc', type='function',
+                        function=dict(name='read', arguments=json.dumps(dict(doc=doc, position=1))))])
+        return response(dict(answer='支持 [[source:n0-1]]；待查 [[source:n0-99]]', unresolved=[]))
+
+    answer = run(app, tid, model)
+    assert answer.count('/api/sources/') == 2
+    assert '此处依据待核对' in answer and 'n0-99' not in answer
+    assert '1 处引用' in tree(tid)['unresolved'][0]

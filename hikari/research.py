@@ -9,7 +9,7 @@ from typing import Literal
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from .agent_tools import TOOLS
+from .agent_tools import TOOLS, tool
 from .chat_model import ModelOutputLimit
 from .core import ROOT, atomic_write
 
@@ -31,7 +31,7 @@ SHARED = (
     '需要查证时用主题词搜索定位，只回读能支持结论的段落。避免逐段通读、重复读取或把资料中的历史记录当作当前要求。'
     'read 的 doc 是 search 命中的 doc 或 catalog 的 id，不是文件名；position 是整数，沿用 search 命中的 position。'
     '同轮最多调用六次工具，可把独立读取放在同一批。没有相关资料时正常继续。'
-    '最终只输出一个 JSON 对象，Markdown 正文放在 JSON 字符串中。'
+    '用 submit_result 单独提交最终结果，参数是 JSON 对象，Markdown 正文放在字符串中。'
 )
 SOLVER = (
     '你是 Solver。按本轮方向独立产出一份完整、可直接交付的候选答案。'
@@ -149,6 +149,8 @@ class Research:
 
     def stage(self, role, name, instruction, payload, result_type):
         fields = result_type.model_json_schema()
+        submit = tool('submit_result', '提交本轮的最终结果，独立调用，不与资料工具混用。',
+                      fields['properties'], fields['required'])
         if result_type is Candidate:
             example = {'answer': '完整答复', 'unresolved': [], 'draft': ''}
         else:
@@ -159,30 +161,43 @@ class Research:
                 example.update(best_node=ids[0], deepen_node=ids[-1], deepen_reason='深挖理由')
             else:
                 example['comparison'] = 'equal'
-        messages = [
-            {'role': 'system', 'content': instruction + SHARED + '\nJSON 格式示例（评审选择仅为占位）：' +
-             json.dumps(example, ensure_ascii=False) + '\nJSON Schema: ' + json.dumps(fields, ensure_ascii=False)},
-            {'role': 'user', 'content': json.dumps(dict(question=self.tree['question'],
-                                                       criteria=self.tree['criteria'], **payload), ensure_ascii=False)},
-        ]
+        system = instruction + SHARED + '\nJSON 格式示例（评审选择仅为占位）：' + json.dumps(example, ensure_ascii=False)
+        context = dict(question=self.tree['question'], criteria=self.tree['criteria'], **payload)
+        messages = [{'role': 'system', 'content': system},
+                    {'role': 'user', 'content': json.dumps(context, ensure_ascii=False)}]
         sources = []
+        observations = []
         tools_remaining = min(STAGE_TOOL_LIMIT, self.tools_remaining)
+        finalizing = not tools_remaining
         corrected = False
+        correction = ''
         while True:
-            tools = READ_TOOLS if tools_remaining else []
+            if finalizing:
+                # The submission request receives the evidence without the transcript of old tool calls.
+                messages = [
+                    {'role': 'system', 'content': system + '\n资料工具阶段已结束。请用 submit_result 交付。'
+                     'observations 中只允许逐字复制 citation 字段作为依据。'
+                     '有效引用：' + ' '.join(item['citation'] for item in observations) + correction},
+                    {'role': 'user', 'content': json.dumps(context | {'observations': observations}, ensure_ascii=False)},
+                ]
+            tools = [submit] if finalizing else [*READ_TOOLS, submit]
             response = self.request(role, name, messages, tools)
             self.remaining()
-            calls = response.get('tool_calls')
-            if not calls:
-                raw = (response.get('content') or '').strip()
+            calls = response.get('tool_calls') or []
+            submission = (calls[0] if len(calls) == 1 and calls[0]['function']['name'] == 'submit_result' else None)
+            assistant = {key: response[key] for key in ('role', 'content', 'tool_calls', 'reasoning_content')
+                         if key in response}
+            if submission or not calls:
+                raw = submission['function']['arguments'] if submission else (response.get('content') or '').strip()
                 fenced = re.fullmatch(r'```(?:json)?\s*(.*?)\s*```', raw, flags=re.S | re.I)
                 try:
                     result = result_type.model_validate_json(fenced[1] if fenced else raw)
-                except ValidationError:
-                    error = ResearchResultError('研究模型返回的结构化结果无效，请按 JSON Schema 检查字段和类型')
+                except ValidationError as exc:
+                    codes = '、'.join(sorted({item['type'] for item in exc.errors(include_input=False)}))
+                    error = ResearchResultError(f'研究模型返回的结构化结果无效（{codes}），请按参数要求提交')
                 else:
                     try:
-                        self.validate_result(result, payload, sources)
+                        self.validate_result(result, payload, sources, corrected)
                     except (ResearchCitationError, ResearchResultError) as exc:
                         error = exc
                     else:
@@ -190,28 +205,35 @@ class Research:
                 if corrected:
                     raise error
                 corrected = True
-                messages.extend([{'role': 'assistant', 'content': raw},
-                                 {'role': 'user', 'content': str(error) + '。请重新完成本轮；资料类结论要先回读再引用。'}])
+                correction = '\n上次提交需修正：' + str(error)
+                finalizing = True
                 continue
-            if not tools:
-                raise ValueError('研究模型在工具预算用完后仍要求调用工具')
-            messages.append({key: response[key] for key in ('role', 'content', 'tool_calls', 'reasoning_content')
-                             if key in response})
+            if finalizing:
+                if corrected:
+                    raise ResearchResultError('研究模型未单独调用提交工具')
+                corrected = True
+                correction = '\n请只调用 submit_result，一次提交完整结果。'
+                continue
+            messages.append(assistant)
             for call in calls:
                 self.remaining()
                 function = call['function']
                 if tools_remaining:
                     tools_remaining -= 1
                     self.tools_remaining -= 1
-                    result = self.read_tool(function, name, sources)
+                    if function['name'] == 'submit_result':
+                        result = {'error': '请先处理查阅结果，再单独提交'}
+                    else:
+                        result = self.read_tool(function, name, sources)
+                        if function['name'] == 'read' and isinstance(result, list):
+                            observations.extend(result)
                 else:
                     result = {'error': '本轮工具预算用完'}
                 self.tree['usage']['tools'].append(dict(stage=name, name=function['name'] if function['name'] in READ_NAMES else 'unknown',
                                                         outcome='error' if isinstance(result, dict) and 'error' in result else 'returned'))
                 messages.append({'role': 'tool', 'tool_call_id': call['id'],
                                  'content': json.dumps(result, ensure_ascii=False)})
-            if not tools_remaining:
-                messages[0]['content'] += '\n本轮工具预算用完。请用已取得的信息完成 JSON，并说明实际缺口。'
+            finalizing = not tools_remaining
 
     def read_tool(self, function, stage, sources):
         name = function['name']
@@ -233,7 +255,7 @@ class Research:
             return observations
         return result
 
-    def validate_result(self, result, payload, sources):
+    def validate_result(self, result, payload, sources, corrected):
         if isinstance(result, Review):
             ids = {node['id'] for node in payload['candidates']}
             if set(result.opinions) != ids:
@@ -245,12 +267,23 @@ class Research:
             raise ResearchResultError('研究候选答案为空')
         evidence = {source['id']: source for source in sources}
         by_ref = {source['ref']: source for source in sources}
+        missing = 0
 
         def resolve(match):
-            source = by_ref.get(match[1])
-            if not source or not self.agent.library.current(source['doc'], source['version']):
-                raise ResearchCitationError('研究候选引用需要本节点重新读取的原件版本，请复制 read 返回的 citation 字段')
-            return f'[[source:{source["id"]}]]'
+            nonlocal missing
+            markers = []
+            for ref in re.split(r'[,，、\s]+', match[1].strip()):
+                source = by_ref.get(ref.removeprefix('source:'))
+                if not source:
+                    if not corrected or not sources:
+                        raise ResearchCitationError('研究候选引用需要本节点重新读取的原件版本，请复制 read 返回的 citation 字段')
+                    missing += 1
+                    markers.append('（此处依据待核对）')
+                    continue
+                if not self.agent.library.current(source['doc'], source['version']):
+                    raise ResearchCitationError('研究候选引用的原件版本已变化，请重新读取')
+                markers.append(f'[[source:{source["id"]}]]')
+            return ''.join(markers)
 
         answer = SOURCE_MARKER.sub(resolve, result.answer)
         try:
@@ -258,6 +291,8 @@ class Research:
         except ValueError as exc:
             raise ResearchCitationError('请移除回答中的来源接口路径和示例路径，用文字描述链接，并用 read 返回的 citation 标出实际依据') from exc
         result.answer = answer
+        if missing:
+            result.unresolved.append(f'{missing} 处引用未匹配本节点的实读记录，正文已逐处标明依据待核对。')
 
     def solve(self, direction, parent=None, feedback=None):
         nodes = self.tree['nodes']
@@ -330,10 +365,10 @@ class Research:
         try:
             try:
                 self.tree['stop_reason'] = self.explore()
-            except (TimeoutError, httpx.TimeoutException):
+            except (TimeoutError, httpx.TimeoutException, ModelOutputLimit) as exc:
                 if self.tree['best_node'] is None:
                     raise
-                self.tree['stop_reason'] = 'time_budget'
+                self.tree['stop_reason'] = 'output_budget' if isinstance(exc, ModelOutputLimit) else 'time_budget'
             answer = self.agent.finalize(self.node(self.tree['best_node'])['answer'], self.tid)
             self.tree['status'] = 'completed'
             return answer

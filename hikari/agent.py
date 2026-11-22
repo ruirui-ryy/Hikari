@@ -113,7 +113,8 @@ class Agent:
 
     def call_research_model(self, messages, tools, timeout):
         if self.model == self.call_model:
-            return call_model(self.cfg, messages, tools, timeout, json_output=True)
+            force = 'submit_result' if len(tools) == 1 else None
+            return call_model(self.cfg, messages, tools, timeout, thinking=False, tool_choice=force)
         return self.model(messages, tools, timeout)
 
     def review_images(self):
