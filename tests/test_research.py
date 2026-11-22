@@ -161,7 +161,8 @@ def test_read_versions_and_reviewer_has_own_evidence(trial):
         read = json.loads(messages[-1]['content'])[0]
         assert read['text'] == '项目仅在限定条件下生效'
         if 'candidates' in context:
-            assert all(c['sources'][0]['id'] != read['id'] for c in context['candidates'])
+            assert read['citation'] == '[[source:r0-1]]'
+            assert all('[[source:' + c['sources'][0]['id'] + ']]' in c['answer'] for c in context['candidates'])
             return response(review(['n0', 'n1', 'n2'], best_node='n1', deepen_node='n2', deepen_reason='可复核'))
         return response(dict(answer='限定条件 ' + read['citation'], unresolved=[]))
 

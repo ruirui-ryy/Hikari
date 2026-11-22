@@ -16,6 +16,7 @@ from .core import ROOT, atomic_write
 
 NODE_LIMITS = {'direct': 1, 'low': 3, 'high': 5}
 STAGE_TOOL_LIMIT = 6
+SOURCE_MARKER = re.compile(r'\[\[source:([^\]]+)\]\]')
 READ_TOOLS = [tool for tool in TOOLS if tool['function']['name'] in {'catalog', 'search', 'read'}]
 READ_NAMES = {tool['function']['name'] for tool in READ_TOOLS}
 TOKEN_FIELDS = ('prompt_tokens', 'completion_tokens', 'total_tokens',
@@ -36,6 +37,7 @@ SOLVER = (
     '你是 Solver。按本轮方向独立产出一份完整、可直接交付的候选答案。'
     '如果题目要求对照指定资料，先检索并逐份读取及交叉核对。'
     '引用必须逐字复制本轮 read 返回的 citation 字段，不用文档 ID、网址或占位符代替。沿用父节点观点时也要重新读取其来源。'
+    '说明旧引用的行为时用文字描述链接，避免输出来源接口路径（包括代码块中的示例路径）。'
     '可以实际试做小样例，记录到 draft；最终答案必须能独立使用。'
 )
 REVIEWER = (
@@ -165,7 +167,7 @@ class Research:
         ]
         sources = []
         tools_remaining = min(STAGE_TOOL_LIMIT, self.tools_remaining)
-        correction = None
+        corrected = False
         while True:
             tools = READ_TOOLS if tools_remaining else []
             response = self.request(role, name, messages, tools)
@@ -185,11 +187,11 @@ class Research:
                         error = exc
                     else:
                         return result, sources
-                if correction is not None:
+                if corrected:
                     raise error
-                correction = str(error)
+                corrected = True
                 messages.extend([{'role': 'assistant', 'content': raw},
-                                 {'role': 'user', 'content': correction + '。请重新完成本轮；资料类结论要先回读再引用。'}])
+                                 {'role': 'user', 'content': str(error) + '。请重新完成本轮；资料类结论要先回读再引用。'}])
                 continue
             if not tools:
                 raise ValueError('研究模型在工具预算用完后仍要求调用工具')
@@ -201,7 +203,7 @@ class Research:
                 if tools_remaining:
                     tools_remaining -= 1
                     self.tools_remaining -= 1
-                    result = self.read_tool(function, sources)
+                    result = self.read_tool(function, name, sources)
                 else:
                     result = {'error': '本轮工具预算用完'}
                 self.tree['usage']['tools'].append(dict(stage=name, name=function['name'] if function['name'] in READ_NAMES else 'unknown',
@@ -211,7 +213,7 @@ class Research:
             if not tools_remaining:
                 messages[0]['content'] += '\n本轮工具预算用完。请用已取得的信息完成 JSON，并说明实际缺口。'
 
-    def read_tool(self, function, sources):
+    def read_tool(self, function, stage, sources):
         name = function['name']
         if name not in READ_NAMES:
             return {'error': '研究阶段只允许检索和读取资料'}
@@ -221,8 +223,14 @@ class Research:
         except (ValueError, TypeError, KeyError):
             return {'error': '资料或工具参数无效，请核对范围、版本与资料位置'}
         if name == 'read':
-            sources.extend({key: item[key] for key in ('id', 'doc', 'path', 'version', 'position', 'label')}
-                           for item in result)
+            observations = []
+            for item in result:
+                ref = f'{stage}-{len(sources) + 1}'
+                source = {key: item[key] for key in ('id', 'doc', 'path', 'version', 'position', 'label')}
+                sources.append(source | {'ref': ref})
+                observations.append({key: item[key] for key in ('path', 'version', 'position', 'label', 'text')} |
+                                    {'citation': f'[[source:{ref}]]'})
+            return observations
         return result
 
     def validate_result(self, result, payload, sources):
@@ -236,20 +244,32 @@ class Research:
         if not result.answer.strip():
             raise ResearchResultError('研究候选答案为空')
         evidence = {source['id']: source for source in sources}
-        for eid in re.findall(r'\[\[source:([^\]]+)\]\]', result.answer):
-            source = evidence.get(eid)
+        by_ref = {source['ref']: source for source in sources}
+
+        def resolve(match):
+            source = by_ref.get(match[1])
             if not source or not self.agent.library.current(source['doc'], source['version']):
                 raise ResearchCitationError('研究候选引用需要本节点重新读取的原件版本，请复制 read 返回的 citation 字段')
+            return f'[[source:{source["id"]}]]'
+
+        answer = SOURCE_MARKER.sub(resolve, result.answer)
         try:
-            self.agent.validate_source_links(result.answer, self.tid, evidence)
+            self.agent.validate_source_links(answer, self.tid, evidence)
         except ValueError as exc:
-            raise ResearchCitationError(str(exc)) from None
+            raise ResearchCitationError('请移除回答中的来源接口路径和示例路径，用文字描述链接，并用 read 返回的 citation 标出实际依据') from exc
+        result.answer = answer
 
     def solve(self, direction, parent=None, feedback=None):
         nodes = self.tree['nodes']
         node_id = f'n{len(nodes)}'
+        previous = None
+        if parent:
+            previous = dict(answer=SOURCE_MARKER.sub('', parent['answer']),
+                            unresolved=parent['unresolved'], draft=parent['draft'],
+                            sources=[{key: source[key] for key in ('doc', 'path', 'version', 'position', 'label')}
+                                     for source in parent['sources']])
         candidate, sources = self.stage('solver', node_id, SOLVER,
-                                        dict(direction=direction, parent=parent, feedback=feedback), Candidate)
+                                        dict(direction=direction, parent=previous, feedback=feedback), Candidate)
         node = dict(id=node_id, parent=parent['id'] if parent else None, direction=direction,
                     sources=sources, **candidate.model_dump(), reviews=[])
         nodes.append(node)
@@ -323,6 +343,8 @@ class Research:
         except Exception as exc:
             self.tree['status'] = 'failed'
             self.tree['error_type'] = type(exc).__name__
+            if isinstance(exc, (ResearchCitationError, ResearchResultError, ModelOutputLimit)):
+                self.tree['error'] = str(exc)
             raise
         finally:
             self.save()
