@@ -94,18 +94,10 @@ class DB:
               CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5(tokens,content='',tokenize='unicode61');
               CREATE TABLE IF NOT EXISTS evidence(id TEXT PRIMARY KEY,task TEXT,doc TEXT,version TEXT,path TEXT,
                 position INTEGER,label TEXT,text TEXT);
-              CREATE TABLE IF NOT EXISTS memories(id TEXT PRIMARY KEY,path TEXT UNIQUE,hash TEXT,protected INTEGER DEFAULT 0,
-                sources TEXT DEFAULT '[]',updated REAL);
-              CREATE TABLE IF NOT EXISTS revisions(id TEXT PRIMARY KEY,memory TEXT,before_text TEXT,after_text TEXT,
-                before_exists INTEGER,actor TEXT,state TEXT,created REAL,before_meta TEXT DEFAULT '{}',after_meta TEXT DEFAULT '{}');
               CREATE INDEX IF NOT EXISTS message_chat ON messages(chat,created);
               CREATE INDEX IF NOT EXISTS chunk_doc ON chunks(doc,position);
               CREATE INDEX IF NOT EXISTS evidence_task ON evidence(task);
             ''')
-            columns = {r['name'] for r in c.execute('PRAGMA table_info(revisions)')}
-            for column in ['before_meta', 'after_meta']:
-                if column not in columns:
-                    c.execute(f"ALTER TABLE revisions ADD COLUMN {column} TEXT DEFAULT '{{}}'")
             task_columns = {r['name'] for r in c.execute('PRAGMA table_info(tasks)')}
             if 'dismissed' not in task_columns:
                 c.execute('ALTER TABLE tasks ADD COLUMN dismissed INTEGER NOT NULL DEFAULT 0')

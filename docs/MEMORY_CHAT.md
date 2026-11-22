@@ -4,7 +4,7 @@
 
 ## 聊天行为
 
-普通聊天现在公开 `memory_read` 和 `memory_add`，删除主 AI 的 `memories/remember` 路由，并取消回答前 `Memory.context()` 的旧自动注入。旧记忆手工编辑、历史和邮件独立撤销继续保留，但旧 profile/learning/understanding 文件不再自动进入聊天模型，也没有自动迁移到 notes/。邮件仍走原来的独立上下文和空工具列表，不继承本层工具或学习记忆。
+聊天按需使用 `memory_read` 和 `memory_add`，从 `memory/notes/` 查询或写入长期记忆。邮件走独立上下文和空工具列表。
 
 `memory_read(query, mode, limit=5)` 必须明确选择 keyword / semantic / hybrid，每次仅返回 id/title/status/score 候选，不提供正文、hash 或引用证据。是否读取、查询用词、模式、选哪个候选和是否补查由主 AI 决定。语义近邻不等于相关证据。
 

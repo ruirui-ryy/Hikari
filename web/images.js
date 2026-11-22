@@ -117,7 +117,7 @@ async function previewImageRemoval(id,mode){
     if(request!==markdownRequest||!$('#modal').open)return;
     const list=(title,items)=>items.length?`<h3>${title}（${items.length}）</h3><ul>${items.map(x=>`<li>${esc(typeof x==='string'?x:x.title)}</li>`).join('')}</ul>`:'';
     modal(mode==='forget'?'彻底忘记这张照片':'删除图库原图',`<p><strong>${esc(p.image.title)}</strong></p><p>删除图库内 ${p.originals} 份原图及缩略图。导入来源文件保留。</p>${mode==='original'?'<p>文字资料、修订历史、经历和已有备份保留。</p>':
-      `<p>清除这张照片的文字资料、修订历史、检索缓存和聊天引用快照。</p>${list('同时删除的记忆',p.memories)}${list('保留内容、调整关联或清除历史的记忆',p.updated_memories||[])}${list('同时删除的旧格式记忆',p.legacy_memories||[])}${list('仅清除修订历史的旧格式记忆',p.history_legacy_memories||[])}${list('同时删除的整段聊天',p.chats)}${list('调整关联并清除修订历史的其他照片',p.other_images)}${list('同时删除的生成笔记',p.generated)}${list('同时删除的临时备份',p.temporary_backups||[])}${list('同时删除的完整备份文件',p.backups)}${p.backups.length?'<p>以上备份文件会整份删除，包括其中的其他资料。</p>':''}`}
+      `<p>清除这张照片的文字资料、修订历史、检索缓存和聊天引用快照。</p>${list('同时删除的记忆',p.memories)}${list('保留内容、调整关联或清除历史的记忆',p.updated_memories||[])}${list('同时删除的整段聊天',p.chats)}${list('调整关联并清除修订历史的其他照片',p.other_images)}${list('同时删除的生成笔记',p.generated)}${list('同时删除的临时备份',p.temporary_backups||[])}${list('同时删除的完整备份文件',p.backups)}${p.backups.length?'<p>以上备份文件会整份删除，包括其中的其他资料。</p>':''}`}
       <form id="image-removal-confirm">${mode==='forget'?'<label class="inline"><input name="confirmed" type="checkbox" required>确认清除以上内容</label>':''}<button class="primary">${mode==='forget'?'确认彻底忘记':'确认删除原图'}</button><button type="button" id="image-removal-cancel" class="secondary">返回照片</button><p id="image-removal-status" role="status"></p></form>`);
     const version=markdownRequest;
     $('#image-removal-cancel').onclick=()=>openImage(id);

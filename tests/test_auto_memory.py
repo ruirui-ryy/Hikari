@@ -26,8 +26,8 @@ def turn(app, prompt, chat='chat', status='completed', age=180):
     return tid
 
 
-def update(text='偏好先看例子。', quote='我喜欢先看例子', key='表达偏好', kind='用户事实', path='profile/自动记忆.md'):
-    return dict(path=path, key=key, kind=kind, text=text, quote=quote)
+def update(text='偏好先看例子。', quote='我喜欢先看例子', key='表达偏好', kind='用户事实'):
+    return dict(key=key, kind=kind, text=text, quote=quote)
 
 
 def reviewer(app, updates):
@@ -55,7 +55,6 @@ def test_idle_uses_notes_and_records_safe_usage(app):
     assert len(calls) == 1
     rows = app.state.memory.notes.scan()
     assert len(rows) == 1 and rows[0]['meta']['sources'][0]['type'] == 'chat'
-    assert app.state.memory.list() == []
     usage = app.state.db.one('SELECT * FROM memory_model_usage')
     assert json.loads(usage['usage']) == {'prompt_tokens':100,'completion_tokens':20,'total_tokens':120}
     assert not app.state.agent.review_idle()
@@ -139,7 +138,6 @@ def test_bad_review_does_not_lose_answer_or_repeat(app, result):
     row = app.state.db.one('SELECT * FROM tasks WHERE id=?', (tid,))
     assert row['status'] == 'completed' and row['memory_status'] == 'failed'
     assert app.state.db.one("SELECT content FROM messages WHERE task=? AND role='assistant'", (tid,))['content'] == '示例回答'
-    assert app.state.memory.list() == []
     assert not app.state.agent.review_idle()
 
 
@@ -158,7 +156,6 @@ def test_new_message_during_model_request_defers_write(app):
         return {'content': json.dumps({'entries': []}, ensure_ascii=False)}
     app.state.agent.model = model
     assert app.state.agent.review_idle()
-    assert app.state.memory.list() == []
     assert app.state.db.one('SELECT memory_status FROM tasks WHERE id=?', (tid,))['memory_status'] == 'pending'
 
 
@@ -199,8 +196,8 @@ def test_model_empty_updates_changes_no_markdown(app):
     tid = turn(app, '什么是特征向量？')
     reviewer(app, [])
     assert app.state.agent.review_idle()
-    assert app.state.memory.list() == []
     assert app.state.db.one('SELECT memory_status FROM tasks WHERE id=?', (tid,))['memory_status'] == 'unchanged'
+    assert not app.state.memory.notes.scan()
 
 
 def test_delete_chat_cannot_remove_inflight_review(app):

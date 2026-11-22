@@ -43,7 +43,7 @@ def main():
                 answer = d.one("SELECT content FROM messages WHERE role='assistant'")['content']
                 passed = '/api/sources/' in answer and ('17' in answer or '十七' in answer)
                 print(json.dumps({'agent_passed': passed, 'read_evidence': len(d.rows('SELECT id FROM evidence')),
-                                  'memory_files': len(trial.state.memory.list())}, ensure_ascii=False))
+                                  'memory_files': len(trial.state.memory.notes.scan())}, ensure_ascii=False))
                 if not passed:
                     return 1
                 follow, created = uid(), time.time()

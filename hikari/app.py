@@ -49,12 +49,6 @@ class MessageInput(BaseModel):
     request_id: str = Field(min_length=8, max_length=100)
 
 
-class MemoryInput(BaseModel):
-    path: str = Field(max_length=150)
-    content: str = Field(max_length=40000)
-    expected_hash: str | None = None
-
-
 class NoteWriteInput(BaseModel):
     request_id: str = Field(min_length=8, max_length=200)
     entries: list[dict] = Field(min_length=1, max_length=12)
@@ -476,27 +470,6 @@ def create_app(home=None, model=None, background=True):
     @app.get('/api/notes/{mid}', dependencies=[Depends(auth)])
     def read_note(mid: str):
         return knowledge.memory_read(mid)
-
-    @app.get('/api/memories', dependencies=[Depends(auth)])
-    def memories():
-        return memory.list()
-
-    @app.put('/api/memories', dependencies=[Depends(auth)])
-    def edit_memory(data: MemoryInput):
-        return memory.write(data.path, data.content, 'user', data.expected_hash)
-
-    @app.delete('/api/memories/{mid}', dependencies=[Depends(auth)])
-    def delete_memory(mid: str, expected_hash: str):
-        return memory.delete(mid, expected_hash)
-
-    @app.get('/api/revisions', dependencies=[Depends(auth)])
-    def revisions():
-        return db.rows('SELECT r.*,m.path FROM revisions r JOIN memories m ON m.id=r.memory ORDER BY r.created DESC LIMIT 100')
-
-    @app.post('/api/revisions/{rid}/undo', dependencies=[Depends(auth)])
-    def undo(rid: str):
-        memory.undo(rid)
-        return {'ok': True}
 
     @app.get('/api/settings', dependencies=[Depends(auth)])
     def settings():

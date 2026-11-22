@@ -43,7 +43,6 @@ class Agent:
         self.db.execute("UPDATE tasks SET status='interrupted',error='服务重启，任务已中断；可手动重试',updated=? WHERE status NOT IN ('queued','completed','failed','interrupted','cancelled')", (time.time(),))
         if self.removal_pending():
             return
-        self.memory.reconcile()
         if self.image_review:
             self.image_review.recover()
         self.db.execute("UPDATE tasks SET memory_status='interrupted',memory_error='服务重启，记忆整理未完成；未自动重放' WHERE memory_status='reviewing'")

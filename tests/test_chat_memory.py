@@ -77,15 +77,17 @@ def test_write_recall_correction_and_snapshot(service):
     assert client.get('/api/sources/' + eid).status_code == 401
 
 
-def test_no_automatic_context_no_old_tools_and_unrelated(service, monkeypatch):
+def test_no_automatic_context_no_old_tools_and_unrelated(service):
     app, client = service
-    monkeypatch.setattr(app.state.memory, 'context', lambda _: pytest.fail('automatic memory context'))
+    archive = app.state.cfg.home / 'memory' / 'profile' / '偏好.md'
+    archive.parent.mkdir()
+    archive.write_text('旧格式原文', encoding='utf-8')
     _, tid = chat(client, '2+2等于几？')
     names = {t['function']['name'] for t in TOOLS}
     assert {'memory_read', 'memory_add'} <= names
     assert not {'remember', 'memories'} & names
     def model(messages, tools, timeout):
-        assert '相关记忆（' not in messages[0]['content']
+        assert '旧格式原文' not in messages[0]['content']
         return dict(role='assistant', content='4')
     run(app, tid, model)
     assert not app.state.db.rows('SELECT * FROM memory_read_evidence')

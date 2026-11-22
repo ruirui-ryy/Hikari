@@ -3,7 +3,6 @@ import pytest
 
 from hikari.core import Config, DB, digest
 from hikari.library import Library
-from hikari.memory import Memory
 from hikari.note_format import create, filename, parse, render
 from hikari.notes import NoteStore
 
@@ -37,18 +36,13 @@ def pair(store):
     return first, second, changes, expected
 
 
-def test_uuid_rename_rebuild_and_legacy_exclusion(store):
+def test_uuid_rename_rebuild(store):
     mid = add(store)
     row = store.read(mid)
     (store.root / row['path']).rename(store.root / '手动改名.md')
     store.db.execute('DELETE FROM memory_note_index')
     assert store.read(mid)['path'] == '手动改名.md'
     assert len(store.db.rows('SELECT * FROM memory_operations')) == 1
-    legacy = Memory(store.cfg, store.db, store.library)
-    assert legacy.list() == [] and legacy.context('虚构') == []
-    assert not store.db.rows('SELECT * FROM memories')
-    with pytest.raises(ValueError):
-        legacy.write('notes/手动改名.md', row['content'], 'user', row['hash'])
     with pytest.raises(AttributeError):
         store.undo('anything')
 
@@ -163,7 +157,7 @@ def test_invalid_external_files_local_isolation(store):
     assert store.read(unrelated)['available']
 
 
-def test_external_cycles_retained_and_bad_record_not_legacy_imported(store):
+def test_external_cycles_retained_and_isolated(store):
     a, b = add(store, 'A'), add(store, 'B')
     for mid, other in [(a, b), (b, a)]:
         row = store.read(mid)
@@ -174,8 +168,6 @@ def test_external_cycles_retained_and_bad_record_not_legacy_imported(store):
     raw = {p.name: p.read_bytes() for p in store.root.glob('*.md')}
     store.scan()
     assert raw == {p.name: p.read_bytes() for p in store.root.glob('*.md')}
-    legacy = Memory(store.cfg, store.db, store.library)
-    assert legacy.list() == []
 
 
 def test_compare_before_intent_and_secret_rejection(store):
@@ -272,23 +264,6 @@ def test_interrupted_explicit_repair_resumes_and_links_history(store, monkeypatc
     history = resumed.operation(old)
     assert history['state'] == 'repaired' and history['repaired_by']
     assert len(history['files']) == 2 and isinstance(history['files'][0]['before'], bytes)
-
-
-def test_legacy_pending_revision_and_undo_cannot_touch_new_notes(store):
-    mid = add(store)
-    row = store.read(mid)
-    legacy = Memory(store.cfg, store.db, store.library)
-    store.db.execute('INSERT INTO memories(id,path,hash,updated) VALUES(?,?,?,?)',
-                     ('legacy-id', 'notes/' + row['path'], row['hash'], 0))
-    store.db.execute('INSERT INTO revisions(id,memory,before_text,after_text,before_exists,actor,state,created) VALUES(?,?,?,?,?,?,?,?)',
-                     ('legacy-rev', 'legacy-id', row['content'], 'old-format-overwrite', 1, 'agent', 'pending', 0))
-    legacy.reconcile()
-    assert store.read(mid)['content'] == row['content']
-    assert store.db.one('SELECT state FROM revisions')['state'] == 'conflict'
-    store.db.execute("UPDATE revisions SET state='applied'")
-    with pytest.raises(ValueError, match='不支持旧版撤销'):
-        legacy.undo('legacy-rev')
-    assert store.read(mid)['content'] == row['content']
 
 
 def test_mixed_evolution_cycle_rejected_and_missing_inverse_isolated(store):

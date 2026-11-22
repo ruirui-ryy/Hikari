@@ -71,7 +71,7 @@ class ImageRemoval:
         names = {r['name'] for r in self.db.rows("SELECT name FROM sqlite_master WHERE type='table'")}
         wanted = ['chats', 'tasks', 'messages', 'image_read_evidence', 'memory_read_evidence',
                   'memory_operations', 'memory_write_requests', 'chat_memory_requests',
-                  'image_organization_jobs', 'memory_model_usage', 'chat_model_usage', 'revisions', 'memories', 'evidence']
+                  'image_organization_jobs', 'memory_model_usage', 'chat_model_usage', 'evidence']
         return {name: self.db.rows('SELECT * FROM ' + name + ' ORDER BY rowid') for name in wanted if name in names}
 
     @staticmethod
@@ -93,7 +93,7 @@ class ImageRemoval:
         if errors or any(not n['meta'] for n in notes):
             raise ValueError('有资料无法读取，请先在主机修复，再预览清理范围')
         tables = self.tables()
-        files, note_ids, chats, evidence_ids, legacy_ids = [], set(), set(), set(), set()
+        files, note_ids, chats, evidence_ids = [], set(), set(), set()
         updated_ids, history_ids = set(), set()
         # Remove all identical managed copies, including renamed ones. Never follow source paths.
         expected = self.path('home', 'media/' + record['media'])
@@ -172,11 +172,6 @@ class ImageRemoval:
                 safe = self.path('home', path.relative_to(self.home).as_posix())
                 if self.mentions(safe.read_text('utf-8'), references):
                     files.append(self.file(path))
-            for old in tables['memories']:
-                path = self.path('home', 'memory/' + old['path'])
-                if path.exists() and self.mentions(path.read_text('utf-8'), references):
-                    legacy_ids.add(old['id'])
-                    files.append(self.file(path))
             # Existing archives are immutable snapshots: remove the archive as a whole.
             for path in sorted((self.home / 'backups').iterdir()):
                 if path.is_file() and path.suffix in {'.zip', '.sqlite3'}:
@@ -184,7 +179,7 @@ class ImageRemoval:
             for path in sorted((self.home / 'staging').glob('*.sqlite3')):
                 files.append(self.file(path))
         targets = {t['id'] for t in tables['tasks'] if t['chat'] in chats}
-        references = {mid} | note_ids | evidence_ids | legacy_ids | chats | targets
+        references = {mid} | note_ids | evidence_ids | chats | targets
         deletions = {}
         if mode == 'forget':
             for table, data in tables.items():
@@ -219,12 +214,9 @@ class ImageRemoval:
                        other_images=affected_images,
                        backups=[f['path'].removeprefix('backups/') for f in files if f['path'].startswith('backups/')],
                        generated=[f['path'] for f in files if f['path'].startswith('generated/')])
-        preview['legacy_memories'] = [m['path'] for m in tables['memories'] if m['id'] in legacy_ids]
         preview['temporary_backups'] = [f['path'] for f in files if f['path'].startswith('staging/')]
         preview['updated_memories'] = [dict(id=n['meta']['id'], title=n['meta']['title']) for n in notes
                                        if n['meta']['id'] in (updated_ids | history_ids) - note_ids]
-        erased_revisions = {r['memory'] for r in tables['revisions'] if r['id'] in deletions.get('revisions', [])}
-        preview['history_legacy_memories'] = [m['path'] for m in tables['memories'] if m['id'] in erased_revisions - legacy_ids]
         return plan, preview
 
     def preview(self, mid, mode):

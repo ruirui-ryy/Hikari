@@ -115,12 +115,6 @@ main{margin-left:246px;width:calc(100% - 246px);min-width:0}
 .document button{font-size:11px;padding:4px 8px}
 .badge{font-size:10px;border-radius:5px;background:#edf2e5;color:#7a9067;padding:2px 7px;white-space:nowrap}
 .badge.warn{background:#f7eee0;color:#aa8b57}
-.memory-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:17px}
-.memory-card{background:white;border:1px solid #e2e8d9;border-radius:12px;padding:23px;cursor:pointer}
-.memory-card:hover{border-color:#afc29e}
-.memory-card h3{margin:13px 0;font-size:15px}
-.memory-card p{font-size:12px;color:#8e9985;white-space:pre-wrap;max-height:95px;overflow:hidden}
-.memory-card .tags{display:flex;gap:8px;flex-wrap:wrap}
 .settings-card{background:#fff;border:1px solid #e4e9dc;border-radius:12px;padding:25px 30px;max-width:720px;margin-bottom:24px}
 .laboratory-link{display:inline-block;padding:9px 16px;border-radius:9px;text-decoration:none}
 .settings-card h3{margin:8px 0 19px}
@@ -167,7 +161,6 @@ main{margin-left:200px;width:calc(100% - 200px)}
 .composer-bottom .inline{max-width:140px}
 .page-heading{align-items:start}
 .page-heading>div:last-child button{margin-bottom:6px}
-.memory-grid{grid-template-columns:1fr}
 .login-art{padding-left:10%;padding-right:10%}
 }
 @media(max-width:600px){body{font-size:14px}

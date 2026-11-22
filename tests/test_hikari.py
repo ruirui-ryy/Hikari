@@ -7,9 +7,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from hikari.app import create_app
-from hikari.core import Config, DB, InstanceLock, digest, password_hash
+from hikari.core import Config, DB, InstanceLock, password_hash
 from hikari.library import Library, extract
-from hikari.memory import Memory
+from hikari.note_format import create
 
 
 @pytest.fixture
@@ -46,8 +46,28 @@ def test_auth_csrf_and_secret(service):
     client.headers.pop('X-Hikari')
     assert client.post('/api/chats', json={}).status_code == 403
     client.cookies.clear()
-    for route in ['/api/documents', '/api/memories', '/api/chats', '/api/sources/missing', '/api/generated', '/api/backups/missing.zip']:
+    for route in ['/api/documents', '/api/notes/search?q=test&mode=keyword', '/api/chats', '/api/sources/missing', '/api/generated', '/api/backups/missing.zip']:
         assert client.get(route).status_code == 401
+
+
+def test_retired_memory_routes_and_preserved_archive(service):
+    app, client = service
+    archive = app.state.cfg.home / 'memory' / 'profile' / '偏好.md'
+    archive.parent.mkdir()
+    archive.write_text('历史记忆', encoding='utf-8')
+    db = app.state.db
+    assert not db.rows("SELECT name FROM sqlite_master WHERE name IN ('memories', 'revisions')")
+    db.execute('CREATE TABLE memories(id TEXT PRIMARY KEY, path TEXT)')
+    db.execute('INSERT INTO memories VALUES (?, ?)', ('archive', 'profile/偏好.md'))
+    restarted = create_app(app.state.cfg.home, background=False)
+    restarted.state.agent.recover()
+    assert restarted.state.db.one('SELECT path FROM memories')['path'] == 'profile/偏好.md'
+    assert not restarted.state.memory.notes.scan()
+    assert archive.read_text(encoding='utf-8') == '历史记忆'
+    for method, path in [('GET', '/api/memories'), ('PUT', '/api/memories'),
+                         ('DELETE', '/api/memories/archive'), ('GET', '/api/revisions'),
+                         ('POST', '/api/revisions/archive/undo')]:
+        assert client.request(method, path).status_code == 404
 
 
 def test_all_formats(tmp_path):
@@ -110,56 +130,6 @@ def test_upload_no_overwrite_or_traversal(service):
     assert client.post('/api/documents/upload', files={'file': ('../x.md', b'x')}).status_code == 409
 
 
-def test_memory_user_priority_stale_and_undo(service):
-    app, client = service
-    path, doc = seed(app)
-    mem = app.state.memory
-    source = {'doc': doc['id'], 'version': doc['version']}
-    r = mem.write('understanding/向量.md', '有依据的理解', 'agent', sources=[source])
-    assert not mem.list()[0]['stale']
-    path.write_text('已变更', encoding='utf-8')
-    assert mem.list()[0]['stale']
-    mem.write('understanding/向量.md', '用户纠正', 'user', r['hash'])
-    with pytest.raises(ValueError, match='用户编辑'):
-        mem.write('understanding/向量.md', 'AI覆盖', 'agent', digest('用户纠正'), [source])
-    with pytest.raises(ValueError, match='后续修订'):
-        mem.undo(r['revision'])
-    file = mem.root / 'profile/手写.md'
-    file.parent.mkdir(exist_ok=True)
-    file.write_text('手写内容', encoding='utf-8')
-    assert any(m['path'] == 'profile/手写.md' and m['protected'] for m in mem.list())
-    r = mem.write('learning/练习.md', '第一版', 'agent')
-    r2 = mem.write('learning/练习.md', '第二版', 'agent', r['hash'])
-    mem.undo(r2['revision'])
-    assert (mem.root / 'learning/练习.md').read_text('utf-8') == '第一版'
-    assert next(m for m in mem.list() if m['path'] == 'learning/练习.md')['protected']
-
-
-def test_external_memory_edit_and_delete_protection(service):
-    app, _ = service
-    mem = app.state.memory
-    r = mem.write('profile/偏好.md', '先举例', 'agent')
-    path = mem.root / 'profile/偏好.md'
-    path.write_text('先推导', encoding='utf-8')
-    with pytest.raises(ValueError):
-        mem.write('profile/偏好.md', '覆盖', 'agent', digest('先推导'))
-    assert mem.list()[0]['protected']
-    path.unlink()
-    with pytest.raises(ValueError):
-        mem.write('profile/偏好.md', '恢复', 'agent')
-
-
-def test_journal_recovery(service):
-    app, _ = service
-    mem, db = app.state.memory, app.state.db
-    r = mem.write('profile/恢复.md', '新的内容', 'user')
-    db.execute("UPDATE revisions SET state='pending' WHERE id=?", (r['revision'],))
-    db.execute('UPDATE memories SET protected=0,hash=? WHERE id=?', ('old', r['id']))
-    mem.reconcile()
-    m = mem.list()[0]
-    assert m['protected'] and m['hash'] == digest('新的内容')
-
-
 def test_queue_dedup_recovery_and_cancellation(service):
     app, client = service
     cid, tid = chat(client)
@@ -199,7 +169,6 @@ def test_agent_tool_loop_sources_and_memory(service):
     assert result['tasks'][0]['status'] == 'completed'
     answer = result['messages'][-1]['content']
     assert '/api/sources/' in answer and 'internal-only' not in json.dumps(result)
-    assert app.state.memory.list() == []  # ordinary questions no longer write legacy memory
     assert 'internal-only' not in app.state.db.path.read_bytes().decode('utf-8', errors='ignore')
 
 
@@ -232,12 +201,15 @@ def test_queue_context_includes_previous_completed_answer(service):
 
 def test_backup_snapshot_and_sessions(service):
     app, client = service
-    app.state.memory.write('profile/偏好.md', '记忆', 'agent')
+    notes = app.state.memory.notes
+    note = create('偏好', '记忆', sources=[dict(type='manual', description='验收')])
+    notes.add(note)
+    row = notes.scan()[0]
     r = client.post('/api/backup')
     assert r.status_code == 200
     filename = r.json()['filename']
     with zipfile.ZipFile(app.state.cfg.home / 'backups' / filename) as z:
-        assert 'app.sqlite3' in z.namelist() and 'memory/profile/偏好.md' in z.namelist()
+        assert 'app.sqlite3' in z.namelist() and 'memory/notes/' + row['path'] in z.namelist()
         assert not any('config.json' in n for n in z.namelist())
         restored = app.state.cfg.home / 'restored'
         z.extractall(restored)
@@ -246,7 +218,7 @@ def test_backup_snapshot_and_sessions(service):
     with closing(sqlite3.connect(restored / 'app.sqlite3')) as c:
         assert c.execute('PRAGMA integrity_check').fetchone()[0] == 'ok'
         assert c.execute('SELECT count(*) FROM sessions').fetchone()[0] == 0
-        assert c.execute('SELECT count(*) FROM memories').fetchone()[0] == 1
+        assert c.execute('SELECT count(*) FROM memory_operations').fetchone()[0] == 1
     assert client.get('/api/backups/' + filename).status_code == 200
 
 
@@ -335,7 +307,6 @@ def test_purge_deleted_records_preserves_moved_files_and_history(service):
     original, doc = seed(app, '旧位置.md', '资料中的测试内容')
     lib = app.state.library
     evidence = lib.read('old-task', doc['id'], 1)[0]
-    app.state.memory.write('understanding/旧资料.md', '原有理解', 'agent', sources=[{'doc': doc['id'], 'version': doc['version']}])
     target = original.parent / '课程' / original.name
     target.parent.mkdir()
     original.rename(target)
@@ -347,7 +318,6 @@ def test_purge_deleted_records_preserves_moved_files_and_history(service):
     assert target.read_text('utf-8') == '资料中的测试内容'
     snapshot = client.get('/api/sources/' + evidence['id']).json()
     assert snapshot['text'] == '资料中的测试内容' and not snapshot['current']
-    assert app.state.memory.list()[0]['stale']
     lib.scan()
     assert len(lib.catalog(include_deleted=True)) == 1
     assert lib.search('测试内容')
