@@ -13,13 +13,13 @@ function reader(api){
   vm.createContext(context);vm.runInContext(code,context);
   return {context,views,dialog};
 }
-test('memory source displays the actual read snapshot, UUID, version and historical-source caveat safely',async()=>{
+test('memory source displays the actual read snapshot, UUID and version safely',async()=>{
   for(const current of [true,false]){
     const h=reader(async()=>({kind:'memory',current,version:'abc123def456789',snapshot:{id:'note-uuid'},text:'<script>old note</script>'}));
     await h.context.openSource('evidence');
     const body=h.views.at(-1).body;
     assert.match(body,/note-uuid/);assert.match(body,/abc123def456/);
-    assert.match(body,/历史保存/);assert.match(body,/&lt;script&gt;/);
+    assert.match(body,/&lt;script&gt;/);
     assert(!body.includes('<script>'));
     assert.match(body,current?/与当前文件一致/:/当前文件已变化/);
   }

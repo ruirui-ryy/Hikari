@@ -86,7 +86,7 @@ main{margin-left:246px;width:calc(100% - 246px);min-width:0}
 .composer-bottom{display:flex;align-items:center;gap:12px;margin-top:12px}
 .composer-bottom .primary{margin-left:auto;padding:7px 17px;font-size:12px}
 .composer-bottom .inline{font-size:10px;color:#8e9787}
-.composer-hint{text-align:center;font-size:10px;color:#acb3a6;margin:11px 0 0}
+
 .task-list{font-size:12px;color:#7c8e70}
 .task{padding:10px 14px;background:#f0f3eb;border-radius:8px;margin:8px 0;display:flex;gap:12px;align-items:center}
 .task span{flex:1}
@@ -197,7 +197,7 @@ main{margin:0 0 68px;width:100%}
 .composer-bottom .muted{font-size:10px}
 .composer-bottom .primary{font-size:11px;padding:6px 12px}
 .composer textarea{font-size:16px}
-.composer-hint{font-size:9px}
+
 .message{gap:10px}
 .message .role{flex-basis:27px;height:27px}
 .markdown{font-size:13px}

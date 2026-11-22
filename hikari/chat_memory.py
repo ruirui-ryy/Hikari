@@ -31,16 +31,16 @@ MEMORY_TOOLS = [
          dict(request_key=STR, entries=dict(type='array', items=ENTRY, minItems=1, maxItems=12)), ['request_key', 'entries'])]
 
 MEMORY_PROMPT = '''长期记忆只通过 memory_read / memory_add 按需使用，没有自动注入。由你决定是否需要读取，以及每次搜索的关键词、语义或混合模式；无关问题可直接回答。
-搜索候选不是证据，选 UUID 读正文，按需沿后继、依据、待复核关联补读。语义可能返回无关候选，不能据此认定相关。status 是状态线索，不保证当前正确；不要按记录时间挑胜者。
+从搜索候选中选 UUID 读正文，按需沿后继、依据、待复核关联补读。结合正文和关系判断记录是否适用。
 用户明确要求记住或纠正时立即 memory_add，普通对话由闲置整理处理，不主动重复写。条目 quote 必须是本轮用户连续原话；不能记录凭证。区分事实、用户反馈和推测，不因讲解过就认定掌握。明确用于验收的虚构决定可保存，但正文须标明虚构。
 type 只能为 episodic（经历）、semantic（陈述/决定）、procedural（流程）、core（长期目标/偏好）；nature 只能为 user_statement、user_feedback、inference。虚构验收决定使用 semantic/user_statement 并在正文注明虚构，不自造枚举值。
-纠正用 corrects（原本错误），后来改变用 supersedes；新建独立记录，不覆盖旧正文。先读取旧记录，若其 supports 指向推测，也逐条读这些推测再写。derived_from 表示推测依据，推测必须单独保存并注明待核实。复核记录只标记依据变化，尚未重新判断结论；新格式无主动撤销。
-引用记忆只用正文读取返回的 [[memory:证据ID]]。记忆来源摘录是历史保存，不等于本轮读过原件；引用原件必须另走资料 read 并核验版本。
+纠正用 corrects（原本错误），后来改变用 supersedes；新建独立记录，不覆盖旧正文。先读取旧记录，若其 supports 指向推测，也逐条读这些推测再写。derived_from 表示推测依据，推测必须单独保存并注明待核实。复核记录标记需要重新判断的推测。
+引用记忆只用正文读取返回的 [[memory:证据ID]]。引用资料原件时另用资料 read 并核验版本。
 memory_add 的 ids 只是写入身份，不是证据ID。确认已写入可以不加引用；如需引用新记录，必须再 memory_read 其 UUID 并原样使用返回的 citation，禁止把 UUID、operation 或聊天 message_id 填进引用标记。
 history 返回的旧回答及其依据链接只是历史记录，不算本轮已读记忆。转述时明确说明来自历史回答，不复制旧依据链接；需要作为本轮记忆依据时，重新 memory_read 正文并使用这次返回的 citation。
 找照片时 memory_read 的 scope 选 image 或 all；候选 kind 区分 memory/image，group=confirmed 是对应经历已确认的照片，possible 是其他线索。
 找“我某次旅行的照片”，先查读对应 episodic 记忆，再带 event_id 搜图片，这样会过滤用户明确排除的照片。画面没有地标的餐食照也能通过经历找到。
-读取图片资料用 memory_read(id=图片ID,scope=image)，返回的是本地识图文字和用户说明。引用图片使用返回的 [[image:证据ID]]，会生成可打开照片的链接。闲置时结合用户说明及相关对话整理经历，不凭画面建立用户亲历。organization.questions 是待补充的问题，用户可通过说明、后续对话或图片页明确关系。
+读取图片资料用 memory_read(id=图片ID,scope=image)，返回的是本地识图文字和用户说明。引用图片使用返回的 [[image:证据ID]]，会生成可打开照片的链接。闲置时结合用户说明及相关对话整理经历，不凭画面建立用户亲历。organization.questions 是待补充的问题，需要补充时直接问具体问题。
 '''
 
 
