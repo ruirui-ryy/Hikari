@@ -110,6 +110,12 @@ class DB:
                 c.execute("ALTER TABLE tasks ADD COLUMN criteria TEXT NOT NULL DEFAULT ''")
             if 'result' not in task_columns:
                 c.execute("ALTER TABLE tasks ADD COLUMN result TEXT NOT NULL DEFAULT ''")
+            for column in ['idea_stage', 'idea_root', 'idea_selection']:
+                if column not in task_columns:
+                    c.execute(f"ALTER TABLE tasks ADD COLUMN {column} TEXT NOT NULL DEFAULT ''")
+            if 'idea_methods' not in task_columns:
+                c.execute("ALTER TABLE tasks ADD COLUMN idea_methods TEXT NOT NULL DEFAULT '[]'")
+            c.execute('CREATE INDEX IF NOT EXISTS task_idea_root ON tasks(idea_root,created)')
 
     @contextmanager
     def tx(self):

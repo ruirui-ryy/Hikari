@@ -1,6 +1,7 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#edf2eb"><title>Hikari · 学习与资料</title><link rel="icon" href="/static/icon.svg" type="image/svg+xml"><link rel="manifest" href="/static/manifest.json"><link rel="stylesheet" href="/static/vendor/katex/katex.min.css"><link rel="stylesheet" href="/static/style.css?v=18"><script defer src="/static/vendor/marked.umd.js?v=2"></script><script defer src="/static/vendor/purify.min.js?v=2"></script><script defer src="/static/vendor/katex/katex.min.js?v=2"></script><script defer src="/static/vendor/katex/auto-render.min.js?v=2"></script><script defer src="/static/app.js?v=25"></script>
-<script defer src="/static/work.js?v=2"></script>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#edf2eb"><title>Hikari · 学习与资料</title><link rel="icon" href="/static/icon.svg" type="image/svg+xml"><link rel="manifest" href="/static/manifest.json"><link rel="stylesheet" href="/static/vendor/katex/katex.min.css"><link rel="stylesheet" href="/static/style.css?v=19"><script defer src="/static/vendor/marked.umd.js?v=2"></script><script defer src="/static/vendor/purify.min.js?v=2"></script><script defer src="/static/vendor/katex/katex.min.js?v=2"></script><script defer src="/static/vendor/katex/auto-render.min.js?v=2"></script><script defer src="/static/app.js?v=25"></script>
+<script defer src="/static/work.js?v=3"></script>
+<script defer src="/static/idea.js?v=1"></script>
 <script defer src="/static/email.js?v=5"></script>
 <script defer src="/static/knowledge.js?v=1"></script>
 <script defer src="/static/notes.js?v=5"></script>
@@ -17,6 +18,11 @@
 <div id="demo-banner" class="offline hidden">演示环境 · 合成资料与模拟模型。正式使用请在主机运行启动脚本。</div>
 <section id="view-chat" class="view chat-view"><div class="chat-toolbar"><button id="chat-title" class="quiet">新的开始</button><div><button id="chat-options" class="quiet">范围与名称</button><button id="delete-chat" class="quiet">删除对话</button></div></div><div id="messages" class="messages"></div><div id="task-list" class="task-list"></div><form id="composer" class="composer"><textarea id="prompt" rows="2" placeholder="提一个问题，或从「结合资料解释……」开始" required maxlength="16000"></textarea><div class="composer-bottom"><span id="scope-label" class="muted">◌ 全部资料</span><button id="send" class="primary" type="submit">发送 ↑</button></div></form></section>
 <section id="view-work" class="view work-view hidden">
+  <div class="work-modes" role="group" aria-label="选择工作模式">
+    <button type="button" id="work-mode-research" aria-pressed="true" aria-controls="work-research">搜索树</button>
+    <button type="button" id="work-mode-idea" aria-pressed="false" aria-controls="idea-board">idea</button>
+  </div>
+  <div id="work-research">
   <div class="work-toolbar">
     <select id="work-history" aria-label="工作任务"></select>
     <button type="button" id="work-new" class="secondary">＋ 新任务</button>
@@ -55,6 +61,45 @@
       <section id="work-inspector" class="work-inspector hidden" aria-label="节点详情" tabindex="-1"></section>
     </div>
   </article>
+  </div>
+  <section id="idea-board" class="idea-board hidden" aria-label="idea 工作区">
+    <div class="work-toolbar">
+      <select id="idea-history" aria-label="idea 工作区"></select>
+      <button type="button" id="idea-new" class="secondary">＋ 新问题</button>
+    </div>
+    <div class="idea-stages">
+      <section class="idea-stage" aria-labelledby="idea-frame-heading">
+        <header><span aria-hidden="true">1</span><h2 id="idea-frame-heading">拆解问题</h2></header>
+        <form id="idea-form">
+          <label for="idea-question">核心问题</label>
+          <textarea id="idea-question" name="question" rows="4" maxlength="8000" required placeholder="你想解决什么？有什么限制？"></textarea>
+          <button type="submit" class="primary">拆解问题</button>
+        </form>
+        <div id="idea-frame-content"></div>
+      </section>
+      <section class="idea-stage" aria-labelledby="idea-search-heading">
+        <header><span aria-hidden="true">2</span><h2 id="idea-search-heading">搜索原理</h2></header>
+        <div id="idea-search-drop" class="idea-drop" data-idea-drop="search" role="group" aria-label="用于搜索的问题"></div>
+        <button type="button" id="idea-search" class="secondary" disabled>搜索本地资料</button>
+        <div id="idea-search-content"></div>
+        <details id="idea-manual" class="idea-manual hidden">
+          <summary>添加自己的方法</summary>
+          <form id="idea-manual-form">
+            <label>名称<input name="title" maxlength="28" required placeholder="例如限制同时到达的请求"></label>
+            <label>方法或原理<textarea name="description" rows="2" maxlength="180" required placeholder="你的做法是什么？预计为什么有效？"></textarea></label>
+            <button type="submit" class="secondary">添加为候选</button>
+          </form>
+        </details>
+        <div id="idea-manual-content"></div>
+      </section>
+      <section class="idea-stage" aria-labelledby="idea-combine-heading">
+        <header><span aria-hidden="true">3</span><h2 id="idea-combine-heading">组合求解</h2></header>
+        <div id="idea-combine-drop" class="idea-drop" data-idea-drop="combine" role="group" aria-label="用于组合的问题和方法"></div>
+        <button type="button" id="idea-combine" class="primary" disabled>独立求解</button>
+        <div id="idea-path-content" aria-live="polite"></div>
+      </section>
+    </div>
+  </section>
 </section>
 <section id="view-library" class="view hidden">
   <header class="library-heading"><h1>资料库</h1></header>

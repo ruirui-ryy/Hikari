@@ -33,6 +33,7 @@ from .image_api import mount_images
 from .image_removal import ImageRemoval
 from .knowledge import Knowledge
 from .image_review import ImageReview
+from .idea import mount_idea
 from .research import workspace_tree
 from .work import TASK_FIELDS, load_tree, migrate_workspaces, public_work
 
@@ -187,6 +188,7 @@ def create_app(home=None, model=None, background=True):
 
     mount_mail(app, mail, agent, auth)
     mount_images(app, images, agent, auth, knowledge)
+    mount_idea(app, agent, auth)
 
     @app.get('/api/health')
     def health():
@@ -305,7 +307,7 @@ def create_app(home=None, model=None, background=True):
         with db.tx() as c:
             old = c.execute('SELECT * FROM tasks WHERE request_id=?', (data.request_id,)).fetchone()
             if old:
-                if (old['chat'] != cid or old['prompt'] != data.content or
+                if (old['idea_stage'] or old['chat'] != cid or old['prompt'] != data.content or
                         old['effort'] != data.effort or old['criteria'] != data.criteria or
                         (not cid and old['scope'] != scope)):
                     raise ValueError('请求标识已用于另一条消息')
@@ -357,7 +359,7 @@ def create_app(home=None, model=None, background=True):
     def retry(tid: str):
         # A new request avoids replaying uncertain old writes; show an explicit new user turn.
         row = db.one("SELECT * FROM tasks WHERE id=? AND status IN ('failed','interrupted')", (tid,))
-        if not row:
+        if not row or row['idea_stage']:
             raise ValueError('任务不可重试')
         if not row['chat']:
             return enqueue_work(WorkInput(content=row['prompt'], scope=row['scope'], criteria=row['criteria'],

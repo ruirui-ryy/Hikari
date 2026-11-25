@@ -17,6 +17,7 @@ from .agent_context import SYSTEM, build_messages
 from .agent_tools import TOOLS, ChatTools
 from .chat_memory import ChatMemory
 from .chat_model import call_model
+from .idea import Idea
 from .research import Research
 
 
@@ -159,6 +160,9 @@ class Agent:
 
     def run(self, task):
         tid, scope = task['id'], task['scope']
+        if task.get('idea_stage'):
+            self.publish(task, Idea(self, task).run(), remember=False)
+            return
         if task.get('effort'):
             answer = Research(self, task).run()
             self.publish(task, answer, remember=False)

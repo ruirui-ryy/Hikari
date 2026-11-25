@@ -20,6 +20,7 @@ function resetWork(){
   $('#work-inspector').replaceChildren();
   selectWorkResultTab(workResultTabs[0]);
   showWorkForm();
+  if(typeof resetIdea==='function')resetIdea();
 }
 
 function showWorkForm(){
@@ -64,6 +65,7 @@ async function openWork(){
 }
 
 async function loadWork(force=false){
+  if(typeof ideaMode==='function'&&ideaMode())return loadIdea();
   if(work.loading&&!force)return;
   const request=++work.request;
   work.loading=true;
