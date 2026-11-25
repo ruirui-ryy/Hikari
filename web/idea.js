@@ -91,6 +91,16 @@ function ideaBubbles(cards,kind){
   }).join('');
 }
 
+function ideaSourceLink(source){
+  if(!source.url)return `<a href="/api/sources/${encodeURIComponent(source.id)}">${esc(source.path)} · ${esc(source.label)}</a>`;
+  try{
+    const url=new URL(source.url);
+    if(url.protocol==='https:'&&!url.username&&!url.password)
+      return `<a href="${esc(url.href)}" target="_blank" rel="noopener noreferrer">${esc(source.title)} · ${esc(source.label)}</a>`;
+  }catch{}
+  return '';
+}
+
 function renderIdeaDetail(kind,cards){
   const panel=$(`#idea-${kind}-detail`);
   if(!panel)return;
@@ -99,8 +109,7 @@ function renderIdeaDetail(kind,cards){
   panel.classList.toggle('hidden',!card);
   if(!card){panel.replaceChildren();return}
   const add=(target,label)=>`<button type="button" class="secondary" data-idea-add="${target}" data-idea-kind="${kind}" data-idea-index="${index}">${label}</button>`;
-  const sourceLinks=(card.sources||[]).map(source=>
-    `<a href="/api/sources/${encodeURIComponent(source.id)}">${esc(source.path)} · ${esc(source.label)}</a>`).join('');
+  const sourceLinks=(card.sources||[]).map(ideaSourceLink).join('');
   const content=kind==='question'
     ?`<p>${esc(card.insight)}</p>`
     :kind==='manual'?`<p>${esc(card.mechanism)}</p><p class="idea-note">自填方法 · 待验证</p>`
@@ -128,8 +137,10 @@ function renderIdea(){
     ${forms.length?`<div class="idea-bubbles">${ideaBubbles(forms,'question')}</div><div id="idea-question-detail" class="idea-detail hidden"></div>`:''}
     ${['failed','interrupted','cancelled'].includes(view.frame.status)?'<button type="button" class="secondary" data-idea-restart>重新拆解</button>':''}`
     :idea.id?'<p class="idea-note">正在打开工作区…</p>':'';
-  $('#idea-search-content').innerHTML=ideaStatus(search)+(search?.result?`<p class="idea-note">${search.result.read_count
-    ?`已回读 ${search.result.read_count} 处本地原文`:'本地资料无命中'}${methods.length?'':' · 无有效候选'}</p>
+  const web=search?.result?.search_source==='web';
+  const readSummary=search?.result?.read_count?`已回读 ${search.result.read_count} ${web?'篇网页原文':'处本地原文'}`:
+    web?'未读到可用的网页正文':'本地资料无命中';
+  $('#idea-search-content').innerHTML=ideaStatus(search)+(search?.result?`<p class="idea-note">${readSummary}${methods.length?'':' · 无有效候选'}</p>
     ${methods.length?`<div class="idea-bubbles">${ideaBubbles(methods,'method')}</div><div id="idea-method-detail" class="idea-detail hidden"></div>`:''}`:'');
   $('#idea-manual').classList.toggle('hidden',!forms.length);
   $('#idea-manual-content').innerHTML=manual.length?`<div class="idea-bubbles">${ideaBubbles(manual,'manual')}</div>
@@ -151,6 +162,7 @@ function renderIdeaSelection(){
   $('#idea-combine-drop').innerHTML=`<div class="idea-slot"><span>拖入问题形式</span>${chips(idea.questions,forms,'question')}</div>
     <div class="idea-slot"><span>拖入候选方法</span>${chips(idea.methods,methods,'method')}${chips(idea.manual,ideaManualMethods(),'manual')}</div>`;
   $('#idea-search').disabled=busy||!idea.search.size;
+  $('#idea-search-web').disabled=busy||!idea.search.size;
   $('#idea-combine').disabled=busy||!idea.questions.size||!(idea.methods.size||idea.manual.size);
   $('#idea-form button').disabled=idea.sending;
   $('#idea-new').disabled=idea.sending;
@@ -208,6 +220,7 @@ $('#idea-form').onsubmit=e=>{
   if(question)sendIdea('frame',{question});
 };
 $('#idea-search').onclick=()=>sendIdea('search',{questions:[...idea.search]});
+$('#idea-search-web').onclick=()=>sendIdea('search',{questions:[...idea.search],search_source:'web'});
 $('#idea-combine').onclick=()=>sendIdea('combine',{
   questions:[...idea.questions],methods:[...idea.methods],manual_methods:[...idea.manual],
   search_id:idea.methods.size?idea.view.search.id:'',
